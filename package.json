@@ -1,0 +1,30 @@
+{
+  "name": "CRM",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.0.0",
+    "bcryptjs": "^2.4.3",
+    "clsx": "^2.1.1",
+    "cors": "^2.8.5",
+    "jsonwebtoken": "^9.0.0",
+    "lucide-react": "^0.378.0",
+    "mongoose": "^8.0.0",
+    "next": "latest",
+    "nodemailer": "^6.9.0",
+    "react": "latest",
+    "react-dom": "latest",
+    "tailwind-merge": "^2.6.1"
+  },
+  "devDependencies": {
+    "autoprefixer": "^10.6.2",
+    "postcss": "^8.5.32",
+    "tailwindcss": "^3.4.19"
+  }
+}
