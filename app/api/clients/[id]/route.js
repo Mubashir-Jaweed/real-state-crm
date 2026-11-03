@@ -1,53 +1,60 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Model from '@/models/Client';
-import { verifyAuth } from '@/middleware/auth';
+import Client from '@/models/Client';
 
-/**
- * @route   GET /api/clients/[id]
- * @desc    Get a single record by ID
- */
+// GET: Single Client Details
 export async function GET(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const client = await Client.findById(params.id)
+      .populate('assignedTo', 'firstName lastName email');
 
-    const data = await Model.findById(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!client) {
+      return NextResponse.json({ success: false, message: 'Client not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, data: client }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   PUT /api/clients/[id]
- * @desc    Update a single record by ID
- */
+// PUT: Update Client Details
 export async function PUT(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const body = await req.json();
-    const data = await Model.findByIdAndUpdate(params.id, body, { new: true, runValidators: true });
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+
+    const updatedClient = await Client.findByIdAndUpdate(params.id, body, {
+      new: true,
+      runValidators: true
+    }).populate('assignedTo', 'firstName lastName');
+
+    if (!updatedClient) {
+      return NextResponse.json({ success: false, message: 'Client update failed.' }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      { success: true, message: 'Client updated successfully.', data: updatedClient },
+      { status: 200 }
+    );
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   DELETE /api/clients/[id]
- * @desc    Delete a single record by ID
- */
+// DELETE: Delete Client
 export async function DELETE(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const deletedClient = await Client.findByIdAndDelete(params.id);
 
-    const data = await Model.findByIdAndDelete(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, message: 'Deleted successfully' }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!deletedClient) {
+      return NextResponse.json({ success: false, message: 'Client not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, message: 'Client deleted successfully.' }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }

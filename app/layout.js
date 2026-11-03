@@ -1,17 +1,33 @@
+import Sidebar from '@/components/Sidebar';
+import Header from '@/components/Header';
+import { AuthProvider } from '@/context/AuthContext'; // Import AuthProvider
 import './globals.css';
-import { AuthProvider } from '@/context/AuthContext';
 
 export const metadata = {
-  title: 'HELLOWORLD CRM - Real Estate Enterprise Platform',
-  description: 'Pro-level CRM connected with Next.js Backend',
+  title: 'Al Ghafoor CRM',
+  description: 'Advanced Real Estate CRM System',
 };
 
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className="bg-[#f8fafc] text-slate-900 antialiased">
+      <body className="flex h-screen bg-slate-50 overflow-hidden font-sans antialiased">
         <AuthProvider>
-          {children}
+          {/* Left Sidebar Fixed */}
+          <Sidebar />
+
+          {/* Right Content Area */}
+          <div className="flex-1 flex flex-col h-screen overflow-hidden">
+            
+            {/* Top Header Fixed */}
+            <Header />
+
+            {/* Dynamic Page Content */}
+            <main className="flex-1 overflow-y-auto p-6">
+              {children}
+            </main>
+            
+          </div>
         </AuthProvider>
       </body>
     </html>

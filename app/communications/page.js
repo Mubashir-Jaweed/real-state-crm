@@ -1,167 +1,205 @@
-'use client';
-
+"use client";
 import { useState, useEffect } from 'react';
-import Sidebar from '@/components/Sidebar';
-import Header from '@/components/Header';
-import Modal from '@/components/Modal';
-import { api } from '@/lib/api';
-import { Mail, Send, Trash2, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Send, MessageSquare, Phone, ShieldCheck, CheckCircle2, Search } from 'lucide-react';
 
 export default function CommunicationsPage() {
   const [logs, setLogs] = useState([]);
+  const [maskings, setMaskings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
 
+  // Form State initialized without hardcoded values
   const [formData, setFormData] = useState({
-    type: 'SMS',
-    recipient: '',
-    content: ''
+    recipientPhone: '',
+    masking: '',
+    message: ''
   });
 
-  useEffect(() => {
-    loadLogs();
-  }, [page]);
-
-  const loadLogs = async () => {
+  const fetchCommunications = async () => {
     setLoading(true);
     try {
-      const res = await api.list('communications', { page, limit: 10, sortBy: 'createdAt', sortOrder: 'desc' });
-      setLogs(res.data || []);
-      setTotalPages(res.totalPages || 1);
+      const res = await fetch('/api/communications');
+      const data = await res.json();
+      if (data.success) {
+        const fetchedLogs = data.data.logs || [];
+        const fetchedMaskings = data.data.maskings || [];
+
+        setLogs(fetchedLogs);
+        setMaskings(fetchedMaskings);
+
+        // Dynamically set default masking header from DB if available
+        if (fetchedMaskings.length > 0 && !formData.masking) {
+          setFormData((prev) => ({ ...prev, masking: fetchedMaskings[0].maskName }));
+        }
+      }
     } catch (err) {
-      console.error('Failed to load communication logs:', err);
+      console.error('Error fetching communication logs:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleOpenModal = () => {
-    setError('');
-    setFormData({
-      type: 'SMS',
-      recipient: '',
-      content: ''
-    });
-    setIsModalOpen(true);
-  };
+  useEffect(() => {
+    fetchCommunications();
+  }, []);
 
-  const handleSubmit = async (e) => {
+  const handleSendSMS = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
-    setError('');
-
     try {
-      await api.create('communications', { ...formData, status: 'Sent' });
-      setIsModalOpen(false);
-      loadLogs();
+      const res = await fetch('/api/communications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData)
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsModalOpen(false);
+        setFormData({
+          recipientPhone: '',
+          masking: maskings[0]?.maskName || '',
+          message: ''
+        });
+        fetchCommunications();
+      } else {
+        alert(data.message || 'Error recording SMS');
+      }
     } catch (err) {
-      setError(err.message || 'Failed to dispatch communication');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDelete = async (id) => {
-    if (!confirm('Are you sure you want to delete this communication log?')) return;
-    try {
-      await api.delete('communications', id);
-      loadLogs();
-    } catch (err) {
-      alert(err.message || 'Failed to delete log');
+      alert('Failed to send message.');
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] flex">
-      <Sidebar />
-      <div className="flex-1 ml-64 flex flex-col min-w-0">
-        <Header title="Bulk Email & SMS Center" primaryLabel="Send Campaign" onPrimaryClick={() => handleOpenModal()} />
+    <div className="space-y-6">
+      
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800">Communications & SMS Gateway</h1>
+          <p className="text-sm text-slate-500">Dispatch client SMS alerts, SMS maskings, and monitor transmission history</p>
+        </div>
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 font-medium shadow-sm transition-all"
+        >
+          <Send size={18} /> Send SMS Broadcast
+        </button>
+      </div>
 
-        <main className="p-8 space-y-6">
-          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            {loading ? (
-              <div className="p-12 text-center flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-6 h-6 text-emerald-600 animate-spin" />
-                <p className="text-xs text-slate-500 font-medium">Loading transmission logs...</p>
-              </div>
-            ) : logs.length === 0 ? (
-              <div className="p-12 text-center space-y-3">
-                <Mail className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="text-xs text-slate-500 font-semibold">No campaign or message logs recorded yet.</p>
-                <button onClick={() => handleOpenModal()} className="px-3.5 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg">Send First Message</button>
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3.5 px-6">Channel</th>
-                    <th className="py-3.5 px-6">Recipient</th>
-                    <th className="py-3.5 px-6">Message Content</th>
-                    <th className="py-3.5 px-6 text-right">Status</th>
+      {/* Communications Table */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-slate-500">Loading communication history...</div>
+        ) : logs.length === 0 ? (
+          <div className="p-8 text-center text-slate-500">No communication logs recorded yet.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-700">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-6 py-3.5">Recipient Number</th>
+                  <th className="px-6 py-3.5">SMS Masking</th>
+                  <th className="px-6 py-3.5">Message Content</th>
+                  <th className="px-6 py-3.5">Status</th>
+                  <th className="px-6 py-3.5">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {logs.map((log) => (
+                  <tr key={log._id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-6 py-4 font-mono text-xs font-semibold text-slate-800">
+                      {log.recipientPhone}
+                    </td>
+                    <td className="px-6 py-4 text-xs font-bold text-blue-600">
+                      {log.masking || 'N/A'}
+                    </td>
+                    <td className="px-6 py-4 text-xs text-slate-600 max-w-md truncate">
+                      {log.message}
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        {log.status || 'Sent'}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-xs text-slate-500">
+                      {log.createdAt ? new Date(log.createdAt).toLocaleString() : 'N/A'}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs text-slate-800">
-                  {logs.map((log) => (
-                    <tr key={log._id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-4 px-6 font-bold text-slate-900">{log.type}</td>
-                      <td className="py-4 px-6 font-mono text-slate-600">{log.recipient}</td>
-                      <td className="py-4 px-6 text-slate-700 max-w-md truncate">{log.content}</td>
-                      <td className="py-4 px-6 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <span className="bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full text-[10px] font-bold border border-emerald-200">{log.status || 'Sent'}</span>
-                          <button onClick={() => handleDelete(log._id)} className="p-1.5 text-slate-400 hover:text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-
-            {totalPages > 1 && (
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between bg-slate-50/50">
-                <span className="text-xs text-slate-500">Page {page} of {totalPages}</span>
-                <div className="flex items-center gap-2">
-                  <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="p-1.5 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-40"><ChevronLeft className="w-4 h-4" /></button>
-                  <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="p-1.5 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-40"><ChevronRight className="w-4 h-4" /></button>
-                </div>
-              </div>
-            )}
+                ))}
+              </tbody>
+            </table>
           </div>
-        </main>
+        )}
+      </div>
 
-        <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Dispatch Message Campaign">
-          {error && <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs">{error}</div>}
-          <form className="space-y-4" onSubmit={handleSubmit}>
-            <div className="grid grid-cols-2 gap-3">
+      {/* Dispatch Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 space-y-4">
+            <h2 className="text-xl font-bold text-slate-800">Dispatch SMS</h2>
+            <form onSubmit={handleSendSMS} className="space-y-4">
+              
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Channel Type</label>
-                <select value={formData.type} onChange={(e) => setFormData({ ...formData, type: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
-                  <option value="SMS">SMS Message</option>
-                  <option value="Email">Email Message</option>
+                <label className="block text-xs font-medium text-slate-600 mb-1">SMS Masking Header *</label>
+                <select
+                  required
+                  value={formData.masking}
+                  onChange={(e) => setFormData({ ...formData, masking: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  {maskings.length === 0 ? (
+                    <option value="">No Active Masking Found</option>
+                  ) : (
+                    maskings.map((m) => (
+                      <option key={m._id} value={m.maskName}>{m.maskName}</option>
+                    ))
+                  )}
                 </select>
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Recipient (Phone / Email)</label>
-                <input type="text" placeholder="+923001234567 or email" value={formData.recipient} onChange={(e) => setFormData({ ...formData, recipient: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" required />
+                <label className="block text-xs font-medium text-slate-600 mb-1">Recipient Phone *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="+923001234567"
+                  value={formData.recipientPhone}
+                  onChange={(e) => setFormData({ ...formData, recipientPhone: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                />
               </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Message Body</label>
-              <textarea rows={3} placeholder="Type your message here..." value={formData.content} onChange={(e) => setFormData({ ...formData, content: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" required />
-            </div>
-            <div className="pt-2 flex justify-end gap-2">
-              <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-slate-200 text-xs font-semibold rounded-lg">Cancel</button>
-              <button type="submit" disabled={submitting} className="px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5">{submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />} Dispatch Now</button>
-            </div>
-          </form>
-        </Modal>
-      </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">SMS Text Message *</label>
+                <textarea
+                  rows={4}
+                  required
+                  placeholder="Type your alert message..."
+                  value={formData.message}
+                  onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-sm flex items-center gap-2"
+                >
+                  <Send size={14} /> Send Message
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

@@ -1,3 +1,16 @@
 import mongoose from 'mongoose';
-const schema = new mongoose.Schema({ name: String, email: { type: String, unique: true }, password: String, role: { type: String, default: 'Staff' } }, { timestamps: true });
-export default mongoose.models.User || mongoose.model('User', schema);
+
+const userSchema = new mongoose.Schema({
+  firstName: { type: String, required: true },
+  lastName: { type: String },
+  email: { type: String, required: true, unique: true },
+  password: { type: String, required: true },
+  phone: { type: String },
+  phoneExt: { type: String },
+  role: { type: mongoose.Schema.Types.ObjectId, ref: 'Role' }, // Link to Role model
+  designation: { type: String }, // e.g., Manager, Sales Executive
+  team: { type: String }, // Team assignment
+  status: { type: String, enum: ['Active', 'Disabled'], default: 'Active' }
+}, { timestamps: true });
+
+export default mongoose.models.User || mongoose.model('User', userSchema);

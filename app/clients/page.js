@@ -1,244 +1,310 @@
-'use client';
-
+"use client";
 import { useState, useEffect } from 'react';
-import Sidebar from '@/components/Sidebar';
-import Header from '@/components/Header';
-import Modal from '@/components/Modal';
-import { api } from '@/lib/api';
-import { Search, Plus, Trash2, Edit2, Loader2, UserCheck, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, Phone, Mail, User, MapPin, MoreVertical, CreditCard } from 'lucide-react';
 
 export default function ClientsPage() {
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalRecords, setTotalRecords] = useState(0);
-  const [search, setSearch] = useState('');
-
+  const [activeTab, setActiveTab] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingClient, setEditingClient] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
 
+  // Form State
   const [formData, setFormData] = useState({
-    clientNo: '',
     name: '',
     phone: '',
     email: '',
     cnic: '',
-    city: 'Karachi'
+    address: '',
+    city: 'Karachi',
+    status: 'Active',
+    remarks: ''
   });
 
-  useEffect(() => {
-    loadClients();
-  }, [page, search]);
+  const tabs = ['All', 'Active', 'Inactive', 'VIP'];
 
-  const loadClients = async () => {
+  const fetchClients = async () => {
     setLoading(true);
     try {
-      const res = await api.list('clients', {
-        page,
-        limit: 10,
-        search,
-        sortBy: 'createdAt',
-        sortOrder: 'desc'
-      });
-      setClients(res.data || []);
-      setTotalPages(res.totalPages || 1);
-      setTotalRecords(res.total || 0);
+      const url = `/api/clients?status=${activeTab}&search=${searchTerm}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.success) {
+        setClients(data.data);
+      }
     } catch (err) {
-      console.error('Failed to load clients:', err);
+      console.error('Error fetching clients:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleOpenModal = (client = null) => {
-    setError('');
-    if (client) {
-      setEditingClient(client);
-      setFormData({
-        clientNo: client.clientNo || '',
-        name: client.name || '',
-        phone: client.phone || '',
-        email: client.email || '',
-        cnic: client.cnic || '',
-        city: client.city || 'Karachi'
-      });
-    } else {
-      setEditingClient(null);
-      setFormData({
-        clientNo: `CL-${Math.floor(100 + Math.random() * 900)}`,
-        name: '',
-        phone: '',
-        email: '',
-        cnic: '',
-        city: 'Karachi'
-      });
-    }
-    setIsModalOpen(true);
-  };
+  useEffect(() => {
+    fetchClients();
+  }, [activeTab, searchTerm]);
 
-  const handleSubmit = async (e) => {
+  const handleCreateClient = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
-    setError('');
-
     try {
-      if (editingClient) {
-        await api.update('clients', editingClient._id, formData);
+      const res = await fetch('/api/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData)
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsModalOpen(false);
+        setFormData({
+          name: '',
+          phone: '',
+          email: '',
+          cnic: '',
+          address: '',
+          city: 'Karachi',
+          status: 'Active',
+          remarks: ''
+        });
+        fetchClients();
       } else {
-        await api.create('clients', formData);
+        alert(data.message || 'Error creating client');
       }
-      setIsModalOpen(false);
-      loadClients();
     } catch (err) {
-      setError(err.message || 'Failed to save client');
-    } finally {
-      setSubmitting(false);
+      alert('Failed to save client record.');
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!confirm('Are you sure you want to delete this client?')) return;
-    try {
-      await api.delete('clients', id);
-      loadClients();
-    } catch (err) {
-      alert(err.message || 'Failed to delete client');
-    }
+  const getStatusBadge = (status) => {
+    const colors = {
+      Active: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      Inactive: 'bg-slate-100 text-slate-700 border-slate-200',
+      VIP: 'bg-amber-100 text-amber-800 border-amber-200'
+    };
+    return (
+      <span className={`px-2.5 py-1 text-xs font-semibold rounded-full border ${colors[status] || 'bg-slate-100 text-slate-700'}`}>
+        {status}
+      </span>
+    );
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] flex">
-      <Sidebar />
-      <div className="flex-1 ml-64 flex flex-col min-w-0">
-        <Header 
-          title="Client Directory" 
-          primaryLabel="Add Client" 
-          onPrimaryClick={() => handleOpenModal()} 
-          searchValue={search}
-          onSearchChange={(val) => { setSearch(val); setPage(1); }}
-        />
+    <div className="space-y-6">
+      
+      {/* Top Header & Action Button */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800">Clients Directory</h1>
+          <p className="text-sm text-slate-500">Manage registered buyers, investors, and client profiles</p>
+        </div>
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 font-medium shadow-sm transition-all"
+        >
+          <Plus size={18} /> Add New Client
+        </button>
+      </div>
 
-        <main className="p-8 space-y-6">
-          <div className="p-4 bg-white rounded-xl border border-slate-200/80 flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              Total Clients Registered: <strong className="text-slate-900">{totalRecords}</strong>
-            </span>
+      {/* Search & Status Filter Bar */}
+      <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div className="flex flex-col md:flex-row items-center gap-4 justify-between">
+          <div className="relative w-full md:w-80">
+            <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
+            <input
+              type="text"
+              placeholder="Search by name, phone, CNIC..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10 pr-4 py-2 w-full text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800"
+            />
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            {loading ? (
-              <div className="p-12 text-center flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-6 h-6 text-emerald-600 animate-spin" />
-                <p className="text-xs text-slate-500 font-medium">Fetching client profiles...</p>
-              </div>
-            ) : clients.length === 0 ? (
-              <div className="p-12 text-center space-y-3">
-                <UserCheck className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="text-xs text-slate-500 font-semibold">No registered clients found in database.</p>
-                <button 
-                  onClick={() => handleOpenModal()} 
-                  className="px-3.5 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg"
-                >
-                  Add First Client
-                </button>
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3.5 px-6">Client ID</th>
-                    <th className="py-3.5 px-6">Client Name</th>
-                    <th className="py-3.5 px-6">CNIC Number</th>
-                    <th className="py-3.5 px-6">City</th>
-                    <th className="py-3.5 px-6">Phone</th>
-                    <th className="py-3.5 px-6 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs text-slate-800">
-                  {clients.map((client) => (
-                    <tr key={client._id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-4 px-6 font-mono font-bold text-slate-900">{client.clientNo}</td>
-                      <td className="py-4 px-6 font-semibold text-slate-900">{client.name}</td>
-                      <td className="py-4 px-6 font-mono text-slate-600">{client.cnic || 'N/A'}</td>
-                      <td className="py-4 px-6 text-slate-600">{client.city}</td>
-                      <td className="py-4 px-6 text-slate-600">{client.phone}</td>
-                      <td className="py-4 px-6 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <button 
-                            onClick={() => handleOpenModal(client)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button 
-                            onClick={() => handleDelete(client._id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+          <div className="text-sm text-slate-500">
+            Showing <span className="font-semibold text-slate-800">{clients.length}</span> clients
+          </div>
+        </div>
 
-            {totalPages > 1 && (
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between bg-slate-50/50">
-                <span className="text-xs text-slate-500">Page {page} of {totalPages}</span>
-                <div className="flex items-center gap-2">
-                  <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="p-1.5 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-40"><ChevronLeft className="w-4 h-4" /></button>
-                  <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="p-1.5 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-40"><ChevronRight className="w-4 h-4" /></button>
+        {/* Status Filter Tabs */}
+        <div className="flex overflow-x-auto gap-2 border-t border-slate-100 pt-3">
+          {tabs.map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`px-4 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                activeTab === tab
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Clients Table */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-slate-500">Loading clients...</div>
+        ) : clients.length === 0 ? (
+          <div className="p-8 text-center text-slate-500">No clients found.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-700">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-6 py-3.5">Client Info</th>
+                  <th className="px-6 py-3.5">Contact Details</th>
+                  <th className="px-6 py-3.5">CNIC / Govt ID</th>
+                  <th className="px-6 py-3.5">City / Location</th>
+                  <th className="px-6 py-3.5">Status</th>
+                  <th className="px-6 py-3.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {clients.map((client) => (
+                  <tr key={client._id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-6 py-4 font-semibold text-slate-800">{client.name}</td>
+                    <td className="px-6 py-4 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                        <Phone size={13} className="text-slate-400" /> {client.phone}
+                      </div>
+                      {client.email && (
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                          <Mail size={13} className="text-slate-400" /> {client.email}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 text-xs font-mono text-slate-600">
+                      {client.cnic ? (
+                        <div className="flex items-center gap-1">
+                          <CreditCard size={13} className="text-slate-400" /> {client.cnic}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 italic">N/A</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 text-xs text-slate-600">
+                      <div className="flex items-center gap-1">
+                        <MapPin size={13} className="text-slate-400" /> {client.city || 'N/A'}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">{getStatusBadge(client.status)}</td>
+                    <td className="px-6 py-4 text-right">
+                      <button className="text-slate-400 hover:text-slate-600 p-1 rounded">
+                        <MoreVertical size={16} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add Client Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 space-y-4">
+            <h2 className="text-xl font-bold text-slate-800">Add New Client</h2>
+            <form onSubmit={handleCreateClient} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Phone Number *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
               </div>
-            )}
-          </div>
-        </main>
 
-        <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingClient ? "Edit Client Profile" : "Register Client"}>
-          {error && <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs">{error}</div>}
-          <form className="space-y-4" onSubmit={handleSubmit}>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Client ID</label>
-                <input type="text" value={formData.clientNo} onChange={(e) => setFormData({ ...formData, clientNo: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" required />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">CNIC / National ID</label>
+                  <input
+                    type="text"
+                    placeholder="42101-XXXXXXX-X"
+                    value={formData.cnic}
+                    onChange={(e) => setFormData({ ...formData, cnic: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">City</label>
+                  <input
+                    type="text"
+                    value={formData.city}
+                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-                <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" required />
+                <label className="block text-xs font-medium text-slate-600 mb-1">Status</label>
+                <select
+                  value={formData.status}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                  <option value="VIP">VIP</option>
+                </select>
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
-                <input type="text" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" required />
+                <label className="block text-xs font-medium text-slate-600 mb-1">Full Address</label>
+                <textarea
+                  rows={2}
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">CNIC Number</label>
-                <input type="text" placeholder="42101-1234567-1" value={formData.cnic} onChange={(e) => setFormData({ ...formData, cnic: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" required />
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-sm"
+                >
+                  Save Client
+                </button>
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
-                <input type="text" value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" required />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
-                <input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
-              </div>
-            </div>
-            <div className="pt-2 flex justify-end gap-2">
-              <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-slate-200 text-xs font-semibold rounded-lg">Cancel</button>
-              <button type="submit" disabled={submitting} className="px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5">{submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Save Client</button>
-            </div>
-          </form>
-        </Modal>
-      </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

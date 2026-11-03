@@ -1,434 +1,445 @@
-'use client';
-
+"use client";
 import { useState, useEffect } from 'react';
-import Sidebar from '@/components/Sidebar';
-import Header from '@/components/Header';
-import Modal from '@/components/Modal';
-import { api } from '@/lib/api';
-import { Search, Plus, Trash2, Edit2, Loader2, Phone, Mail, Tag, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, Phone, Mail, Building2, User, DollarSign, MapPin, MoreVertical, Tag } from 'lucide-react';
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState([]);
+  const [users, setUsers] = useState([]);
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalRecords, setTotalRecords] = useState(0);
-
-  // Filters
-  const [search, setSearch] = useState('');
-  const [stageFilter, setStageFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-
-  // Modals
+  const [activeTab, setActiveTab] = useState('All');
+  const [selectedSource, setSelectedSource] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingLead, setEditingLead] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
 
   // Form State
   const [formData, setFormData] = useState({
-    leadNo: '',
     name: '',
     phone: '',
     email: '',
-    project: '',
-    source: 'Website',
-    stage: 'New',
+    source: 'Facebook Ads',
+    status: 'New',
     priority: 'Medium',
+    budget: '',
+    city: 'Karachi',
+    interestedProject: '',
+    assignedTo: '',
     remarks: ''
   });
 
-  useEffect(() => {
-    loadLeads();
-    loadProjects();
-  }, [page, search, stageFilter, priorityFilter]);
+  const tabs = ['All', 'New', 'Contacted', 'In Discussion', 'Site Visit Done', 'Closed / Won', 'Lost'];
+  const sources = ['All', 'Facebook Ads', 'Google Ads', 'Walk-in', 'Referral', 'Website Inquiry', 'Direct Call'];
 
-  const loadLeads = async () => {
+  const fetchDropdownData = async () => {
+    try {
+      const [userRes, projRes] = await Promise.all([
+        fetch('/api/users'),
+        fetch('/api/projects')
+      ]);
+      const userData = await userRes.json();
+      const projData = await projRes.json();
+
+      if (userData.success) setUsers(userData.data);
+      if (projData.success) setProjects(projData.data);
+    } catch (err) {
+      console.error('Error fetching dropdown references:', err);
+    }
+  };
+
+  const fetchLeads = async () => {
     setLoading(true);
     try {
-      const res = await api.list('leads', {
-        page,
-        limit: 10,
-        search,
-        stage: stageFilter,
-        priority: priorityFilter,
-        sortBy: 'createdAt',
-        sortOrder: 'desc'
-      });
-      setLeads(res.data || []);
-      setTotalPages(res.totalPages || 1);
-      setTotalRecords(res.total || 0);
+      const url = `/api/leads?status=${activeTab}&source=${selectedSource}&search=${searchTerm}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.success) {
+        setLeads(data.data);
+      }
     } catch (err) {
-      console.error('Failed to load leads:', err);
+      console.error('Error fetching leads:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const loadProjects = async () => {
-    try {
-      const res = await api.list('projects', { limit: 100 });
-      setProjects(res.data || []);
-    } catch (err) {
-      console.error('Failed to load projects dropdown:', err);
-    }
-  };
+  useEffect(() => {
+    fetchDropdownData();
+  }, []);
 
-  const handleOpenModal = (lead = null) => {
-    setError('');
-    if (lead) {
-      setEditingLead(lead);
-      setFormData({
-        leadNo: lead.leadNo || '',
-        name: lead.name || '',
-        phone: lead.phone || '',
-        email: lead.email || '',
-        project: lead.project?._id || lead.project || '',
-        source: lead.source || 'Website',
-        stage: lead.stage || 'New',
-        priority: lead.priority || 'Medium',
-        remarks: lead.remarks || ''
-      });
-    } else {
-      setEditingLead(null);
-      setFormData({
-        leadNo: `LD-${Math.floor(1000 + Math.random() * 9000)}`,
-        name: '',
-        phone: '',
-        email: '',
-        project: projects[0]?._id || '',
-        source: 'Website',
-        stage: 'New',
-        priority: 'Medium',
-        remarks: ''
-      });
-    }
-    setIsModalOpen(true);
-  };
+  useEffect(() => {
+    fetchLeads();
+  }, [activeTab, selectedSource, searchTerm]);
 
-  const handleSubmit = async (e) => {
+  const handleCreateLead = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
-    setError('');
-
     try {
-      if (editingLead) {
-        await api.update('leads', editingLead._id, formData);
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData)
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsModalOpen(false);
+        setFormData({
+          name: '',
+          phone: '',
+          email: '',
+          source: 'Facebook Ads',
+          status: 'New',
+          priority: 'Medium',
+          budget: '',
+          city: 'Karachi',
+          interestedProject: '',
+          assignedTo: '',
+          remarks: ''
+        });
+        fetchLeads();
       } else {
-        await api.create('leads', formData);
+        alert(data.message || 'Error creating lead');
       }
-      setIsModalOpen(false);
-      loadLeads();
     } catch (err) {
-      setError(err.message || 'Operation failed');
-    } finally {
-      setSubmitting(false);
+      alert('Failed to save lead record.');
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!confirm('Are you sure you want to delete this lead?')) return;
-    try {
-      await api.delete('leads', id);
-      loadLeads();
-    } catch (err) {
-      alert(err.message || 'Failed to delete lead');
-    }
+  const getPriorityBadge = (priority) => {
+    const colors = {
+      High: 'bg-rose-100 text-rose-800 border-rose-200',
+      Medium: 'bg-amber-100 text-amber-800 border-amber-200',
+      Low: 'bg-slate-100 text-slate-700 border-slate-200'
+    };
+    return (
+      <span className={`px-2 py-0.5 text-xs font-semibold rounded border ${colors[priority] || 'bg-slate-100 text-slate-700'}`}>
+        {priority}
+      </span>
+    );
+  };
+
+  const getStatusBadge = (status) => {
+    const colors = {
+      New: 'bg-blue-100 text-blue-800 border-blue-200',
+      Contacted: 'bg-purple-100 text-purple-800 border-purple-200',
+      'In Discussion': 'bg-amber-100 text-amber-800 border-amber-200',
+      'Site Visit Done': 'bg-indigo-100 text-indigo-800 border-indigo-200',
+      'Closed / Won': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      Lost: 'bg-rose-100 text-rose-800 border-rose-200'
+    };
+    return (
+      <span className={`px-2.5 py-1 text-xs font-semibold rounded-full border ${colors[status] || 'bg-slate-100 text-slate-700'}`}>
+        {status}
+      </span>
+    );
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] flex">
-      <Sidebar />
-      <div className="flex-1 ml-64 flex flex-col min-w-0">
-        <Header 
-          title="Leads Pipeline Management" 
-          primaryLabel="Add New Lead" 
-          onPrimaryClick={() => handleOpenModal()} 
-          searchValue={search}
-          onSearchChange={(val) => { setSearch(val); setPage(1); }}
-        />
+    <div className="space-y-6">
+      
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800">Leads Pipeline</h1>
+          <p className="text-sm text-slate-500">Track incoming inquiries, assign agents, monitor sources, and drive sales conversions</p>
+        </div>
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 font-medium shadow-sm transition-all"
+        >
+          <Plus size={18} /> Add New Lead
+        </button>
+      </div>
 
-        <main className="p-8 space-y-6">
-          {/* Controls Bar */}
-          <div className="p-4 bg-white rounded-xl border border-slate-200/80 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <select 
-                value={stageFilter} 
-                onChange={(e) => { setStageFilter(e.target.value); setPage(1); }}
-                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 font-medium focus:outline-none"
-              >
-                <option value="">All Stages</option>
-                <option value="New">New</option>
-                <option value="Contacted">Contacted</option>
-                <option value="Interested">Interested</option>
-                <option value="Close Won">Close Won</option>
-                <option value="Close Loss">Close Loss</option>
-              </select>
-
-              <select 
-                value={priorityFilter} 
-                onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}
-                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 font-medium focus:outline-none"
-              >
-                <option value="">All Priorities</option>
-                <option value="Hot">Hot</option>
-                <option value="Warm">Warm</option>
-                <option value="Medium">Medium</option>
-                <option value="Cold">Cold</option>
-              </select>
+      {/* Filter Bar */}
+      <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div className="flex flex-col md:flex-row items-center gap-4 justify-between">
+          <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto flex-1">
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
+              <input
+                type="text"
+                placeholder="Search lead by name, phone, or city..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-10 pr-4 py-2 w-full text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800"
+              />
             </div>
 
-            <span className="text-xs font-semibold text-slate-500">
-              Total Records: <strong className="text-slate-900">{totalRecords}</strong>
-            </span>
+            <select
+              value={selectedSource}
+              onChange={(e) => setSelectedSource(e.target.value)}
+              className="w-full sm:w-48 py-2 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 bg-white"
+            >
+              {sources.map((s) => (
+                <option key={s} value={s}>{s === 'All' ? 'All Lead Sources' : s}</option>
+              ))}
+            </select>
           </div>
 
-          {/* Real Leads Table */}
-          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            {loading ? (
-              <div className="p-12 text-center flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-6 h-6 text-emerald-600 animate-spin" />
-                <p className="text-xs text-slate-500 font-medium">Fetching leads from database...</p>
-              </div>
-            ) : leads.length === 0 ? (
-              <div className="p-12 text-center space-y-3">
-                <Tag className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="text-xs text-slate-500 font-semibold">No leads found in database.</p>
-                <button 
-                  onClick={() => handleOpenModal()} 
-                  className="px-3.5 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg"
-                >
-                  Create First Lead
-                </button>
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3.5 px-6">Lead ID</th>
-                    <th className="py-3.5 px-6">Customer</th>
-                    <th className="py-3.5 px-6">Project</th>
-                    <th className="py-3.5 px-6">Source</th>
-                    <th className="py-3.5 px-6">Priority</th>
-                    <th className="py-3.5 px-6">Stage</th>
-                    <th className="py-3.5 px-6 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs text-slate-800">
-                  {leads.map((lead) => (
-                    <tr key={lead._id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-4 px-6 font-mono text-emerald-700 font-bold">{lead.leadNo}</td>
-                      <td className="py-4 px-6 font-semibold text-slate-900">
-                        <div>{lead.name}</div>
-                        <div className="text-[10px] text-slate-400 font-normal">{lead.phone}</div>
-                      </td>
-                      <td className="py-4 px-6 text-slate-700">{lead.project?.name || 'Unassigned'}</td>
-                      <td className="py-4 px-6 text-slate-500">{lead.source}</td>
-                      <td className="py-4 px-6">
-                        <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                          lead.priority === 'Hot' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
-                          lead.priority === 'Warm' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                          'bg-slate-100 text-slate-600 border border-slate-200'
-                        }`}>
-                          {lead.priority}
-                        </span>
-                      </td>
-                      <td className="py-4 px-6">
-                        <span className={`px-2.5 py-1 rounded-full font-semibold text-[10px] ${
-                          lead.stage === 'Close Won' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                          lead.stage === 'Close Loss' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
-                          'bg-blue-50 text-blue-700 border border-blue-200'
-                        }`}>
-                          {lead.stage}
-                        </span>
-                      </td>
-                      <td className="py-4 px-6 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <button 
-                            onClick={() => handleOpenModal(lead)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button 
-                            onClick={() => handleDelete(lead._id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+          <div className="text-sm text-slate-500">
+            Showing <span className="font-semibold text-slate-800">{leads.length}</span> leads
+          </div>
+        </div>
 
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between bg-slate-50/50">
-                <span className="text-xs text-slate-500">Page {page} of {totalPages}</span>
-                <div className="flex items-center gap-2">
-                  <button 
-                    disabled={page === 1} 
-                    onClick={() => setPage(p => p - 1)}
-                    className="p-1.5 border border-slate-200 rounded-lg text-slate-600 hover:bg-white disabled:opacity-40"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button 
-                    disabled={page === totalPages} 
-                    onClick={() => setPage(p => p + 1)}
-                    className="p-1.5 border border-slate-200 rounded-lg text-slate-600 hover:bg-white disabled:opacity-40"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+        {/* Status Filter Tabs */}
+        <div className="flex overflow-x-auto gap-2 border-t border-slate-100 pt-3">
+          {tabs.map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`px-4 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                activeTab === tab
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Leads Table */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-slate-500">Loading leads pipeline...</div>
+        ) : leads.length === 0 ? (
+          <div className="p-8 text-center text-slate-500">No leads found.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-700">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-6 py-3.5">Lead Name</th>
+                  <th className="px-6 py-3.5">Contact Details</th>
+                  <th className="px-6 py-3.5">Source & Priority</th>
+                  <th className="px-6 py-3.5">Interested Project</th>
+                  <th className="px-6 py-3.5">Assigned Agent</th>
+                  <th className="px-6 py-3.5">Status</th>
+                  <th className="px-6 py-3.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {leads.map((lead) => (
+                  <tr key={lead._id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-6 py-4 font-bold text-slate-800">{lead.name}</td>
+                    <td className="px-6 py-4 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                        <Phone size={13} className="text-slate-400" /> {lead.phone}
+                      </div>
+                      {lead.email && (
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                          <Mail size={13} className="text-slate-400" /> {lead.email}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 space-y-1">
+                      <div className="text-xs text-slate-600 flex items-center gap-1">
+                        <Tag size={12} className="text-slate-400" /> {lead.source || 'Direct Inquiry'}
+                      </div>
+                      <div>{getPriorityBadge(lead.priority)}</div>
+                    </td>
+                    <td className="px-6 py-4 text-xs font-semibold text-slate-800">
+                      {lead.interestedProject ? (
+                        <div className="flex items-center gap-1">
+                          <Building2 size={13} className="text-slate-400" /> {lead.interestedProject.projectName}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 italic font-normal">Not Specified</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 text-xs text-slate-600">
+                      {lead.assignedTo ? (
+                        <div className="flex items-center gap-1 font-medium text-slate-800">
+                          <User size={13} className="text-slate-400" /> {lead.assignedTo.firstName} {lead.assignedTo.lastName}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 italic">Unassigned</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4">{getStatusBadge(lead.status)}</td>
+                    <td className="px-6 py-4 text-right">
+                      <button className="text-slate-400 hover:text-slate-600 p-1 rounded">
+                        <MoreVertical size={16} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add Lead Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 space-y-4">
+            <h2 className="text-xl font-bold text-slate-800">Record New Lead</h2>
+            <form onSubmit={handleCreateLead} className="space-y-4">
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Phone Number *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
               </div>
-            )}
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">City</label>
+                  <input
+                    type="text"
+                    value={formData.city}
+                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Source</label>
+                  <select
+                    value={formData.source}
+                    onChange={(e) => setFormData({ ...formData, source: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 text-xs"
+                  >
+                    <option value="Facebook Ads">Facebook Ads</option>
+                    <option value="Google Ads">Google Ads</option>
+                    <option value="Walk-in">Walk-in</option>
+                    <option value="Referral">Referral</option>
+                    <option value="Website Inquiry">Website Inquiry</option>
+                    <option value="Direct Call">Direct Call</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Priority</label>
+                  <select
+                    value={formData.priority}
+                    onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 text-xs"
+                  >
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Status</label>
+                  <select
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 text-xs"
+                  >
+                    <option value="New">New</option>
+                    <option value="Contacted">Contacted</option>
+                    <option value="In Discussion">In Discussion</option>
+                    <option value="Site Visit Done">Site Visit Done</option>
+                    <option value="Closed / Won">Closed / Won</option>
+                    <option value="Lost">Lost</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Interested Project</label>
+                  <select
+                    value={formData.interestedProject}
+                    onChange={(e) => setFormData({ ...formData, interestedProject: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">Select Project</option>
+                    {projects.map((p) => (
+                      <option key={p._id} value={p._id}>{p.projectName}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Assign Agent</label>
+                  <select
+                    value={formData.assignedTo}
+                    onChange={(e) => setFormData({ ...formData, assignedTo: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">Unassigned</option>
+                    {users.map((u) => (
+                      <option key={u._id} value={u._id}>{u.firstName} {u.lastName}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Estimated Budget (PKR)</label>
+                <input
+                  type="number"
+                  placeholder="e.g. 5000000"
+                  value={formData.budget}
+                  onChange={(e) => setFormData({ ...formData, budget: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Remarks / Notes</label>
+                <textarea
+                  rows={2}
+                  value={formData.remarks}
+                  onChange={(e) => setFormData({ ...formData, remarks: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-sm"
+                >
+                  Save Lead
+                </button>
+              </div>
+            </form>
           </div>
-        </main>
+        </div>
+      )}
 
-        {/* Modal Form */}
-        <Modal 
-          isOpen={isModalOpen} 
-          onClose={() => setIsModalOpen(false)} 
-          title={editingLead ? "Edit Lead Record" : "Create New Lead"}
-        >
-          {error && (
-            <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs font-medium">
-              {error}
-            </div>
-          )}
-
-          <form className="space-y-4" onSubmit={handleSubmit}>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Lead ID</label>
-                <input 
-                  type="text" 
-                  value={formData.leadNo} 
-                  onChange={(e) => setFormData({ ...formData, leadNo: e.target.value })} 
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none" 
-                  required 
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Customer Name</label>
-                <input 
-                  type="text" 
-                  value={formData.name} 
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })} 
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none" 
-                  required 
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
-                <input 
-                  type="text" 
-                  value={formData.phone} 
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })} 
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none" 
-                  required 
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Email (Optional)</label>
-                <input 
-                  type="email" 
-                  value={formData.email} 
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })} 
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none" 
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Target Project</label>
-                <select 
-                  value={formData.project} 
-                  onChange={(e) => setFormData({ ...formData, project: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none"
-                  required
-                >
-                  <option value="">Select Project</option>
-                  {projects.map((p) => (
-                    <option key={p._id} value={p._id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Source</label>
-                <select 
-                  value={formData.source} 
-                  onChange={(e) => setFormData({ ...formData, source: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none"
-                >
-                  <option value="Website">Website</option>
-                  <option value="Facebook">Facebook</option>
-                  <option value="Instagram">Instagram</option>
-                  <option value="Direct Call">Direct Call</option>
-                  <option value="Referral">Referral</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Stage</label>
-                <select 
-                  value={formData.stage} 
-                  onChange={(e) => setFormData({ ...formData, stage: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none"
-                >
-                  <option value="New">New</option>
-                  <option value="Contacted">Contacted</option>
-                  <option value="Interested">Interested</option>
-                  <option value="Close Won">Close Won</option>
-                  <option value="Close Loss">Close Loss</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
-                <select 
-                  value={formData.priority} 
-                  onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none"
-                >
-                  <option value="Cold">Cold</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Warm">Warm</option>
-                  <option value="Hot">Hot</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end gap-2">
-              <button 
-                type="button" 
-                onClick={() => setIsModalOpen(false)} 
-                className="px-4 py-2 border border-slate-200 text-slate-600 text-xs font-semibold rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button 
-                type="submit" 
-                disabled={submitting}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{editingLead ? "Update Lead" : "Save Lead"}</span>
-              </button>
-            </div>
-          </form>
-        </Modal>
-      </div>
     </div>
   );
 }

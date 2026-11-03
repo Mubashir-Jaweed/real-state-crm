@@ -1,85 +1,83 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Model from '@/models/Task';
-import { verifyAuth } from '@/middleware/auth';
+import Task from '@/models/Task';
 
-/**
- * @route   GET /api/tasks
- * @desc    Get all records with filters, search, pagination, and sorting
- * @query   page, limit, search, sortBy, sortOrder, [any field name for exact match filter]
- * @return  { success: true, data: Array, total: Number, page: Number }
- */
+// GET: Fetch tasks with status, priority, and search filters
 export async function GET(req) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const { searchParams } = new URL(req.url);
-    const page = parseInt(searchParams.get('page')) || 1;
-    const limit = parseInt(searchParams.get('limit')) || 15;
-    const search = searchParams.get('search') || '';
-    const sortBy = searchParams.get('sortBy') || 'createdAt';
-    const sortOrder = searchParams.get('sortOrder') === 'asc' ? 1 : -1;
+    const status = searchParams.get('status');
+    const priority = searchParams.get('priority');
+    const search = searchParams.get('search');
 
     let query = {};
-    // Dynamic search logic
+
+    if (status && status !== 'All') {
+      query.status = status;
+    }
+
+    if (priority && priority !== 'All') {
+      query.priority = priority;
+    }
+
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { title: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } }
+        { title: { $regex: search,$options: 'i' } },
+        { description: { $regex: search,$options: 'i' } }
       ];
     }
 
-    // Add exact match filters for any other query params provided
-    for (const [key, value] of searchParams.entries()) {
-      if (!['page', 'limit', 'search', 'sortBy', 'sortOrder'].includes(key)) {
-        query[key] = value;
-      }
-    }
+    const tasks = await Task.find(query)
+      .populate('assignedTo', 'firstName lastName email')
+      .populate('lead', 'name phone')
+      .populate('client', 'name phone')
+      .sort({ dueDate: 1 });
 
-    const data = await Model.find(query)
-      .sort({ [sortBy]: sortOrder })
-      .skip((page - 1) * limit)
-      .limit(limit);
-      
-    const total = await Model.countDocuments(query);
-
-    return NextResponse.json({ success: true, total, page, totalPages: Math.ceil(total / limit), data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    return NextResponse.json({ success: true, count: tasks.length, data: tasks }, { status: 200 });
+  } catch (error) {
+    console.error("GET Tasks Error:", error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   POST /api/tasks
- * @desc    Create a new record
- * @body    { ...fields }
- * @return  { success: true, data: Object }
- */
+// POST: Create a new task or follow-up
 export async function POST(req) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const body = await req.json();
-    const newData = await Model.create(body);
-    return NextResponse.json({ success: true, data: newData }, { status: 201 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
-}
 
-/**
- * @route   DELETE /api/tasks
- * @desc    Delete all records (Use with extreme caution!)
- */
-export async function DELETE(req) {
-  try {
-    await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    
-    // Optional: add strict role check here
-    await Model.deleteMany({});
-    return NextResponse.json({ success: true, message: 'All records deleted.' }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    const { title, description, dueDate, priority, status, assignedTo, lead, client } = body;
+
+    if (!title) {
+      return NextResponse.json(
+        { success: false, message: 'Task Title is required.' },
+        { status: 400 }
+      );
+    }
+
+    const newTask = await Task.create({
+      title,
+      description: description || '',
+      dueDate: dueDate || new Date(),
+      priority: priority || 'Medium',
+      status: status || 'Pending',
+      assignedTo: assignedTo || null,
+      lead: lead || null,
+      client: client || null
+    });
+
+    const populatedTask = await Task.findById(newTask._id)
+      .populate('assignedTo', 'firstName lastName')
+      .populate('lead', 'name')
+      .populate('client', 'name');
+
+    return NextResponse.json(
+      { success: true, message: 'Task created successfully.', data: populatedTask },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("POST Task Error:", error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }

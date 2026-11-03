@@ -1,53 +1,59 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Model from '@/models/Project';
-import { verifyAuth } from '@/middleware/auth';
+import Project from '@/models/Project';
 
-/**
- * @route   GET /api/projects/[id]
- * @desc    Get a single record by ID
- */
+// GET: Single Project Details
 export async function GET(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const project = await Project.findById(params.id);
 
-    const data = await Model.findById(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!project) {
+      return NextResponse.json({ success: false, message: 'Project not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, data: project }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   PUT /api/projects/[id]
- * @desc    Update a single record by ID
- */
+// PUT: Update Project
 export async function PUT(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const body = await req.json();
-    const data = await Model.findByIdAndUpdate(params.id, body, { new: true, runValidators: true });
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+
+    const updatedProject = await Project.findByIdAndUpdate(params.id, body, {
+      new: true,
+      runValidators: true
+    });
+
+    if (!updatedProject) {
+      return NextResponse.json({ success: false, message: 'Project update failed.' }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      { success: true, message: 'Project updated successfully.', data: updatedProject },
+      { status: 200 }
+    );
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   DELETE /api/projects/[id]
- * @desc    Delete a single record by ID
- */
+// DELETE: Delete Project
 export async function DELETE(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const deletedProject = await Project.findByIdAndDelete(params.id);
 
-    const data = await Model.findByIdAndDelete(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, message: 'Deleted successfully' }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!deletedProject) {
+      return NextResponse.json({ success: false, message: 'Project not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, message: 'Project deleted successfully.' }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }

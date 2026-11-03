@@ -1,53 +1,71 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Model from '@/models/User';
-import { verifyAuth } from '@/middleware/auth';
+import User from '@/models/User';
+import bcrypt from 'bcryptjs';
 
-/**
- * @route   GET /api/users/[id]
- * @desc    Get a single record by ID
- */
+// GET: Single User Details
 export async function GET(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const user = await User.findById(params.id)
+      .select('-password')
+      .populate('role', 'name permissions');
 
-    const data = await Model.findById(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!user) {
+      return NextResponse.json({ success: false, message: 'User not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, data: user }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   PUT /api/users/[id]
- * @desc    Update a single record by ID
- */
+// PUT: Update User Info or Password
 export async function PUT(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const body = await req.json();
-    const data = await Model.findByIdAndUpdate(params.id, body, { new: true, runValidators: true });
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+
+    if (body.password) {
+      const salt = await bcrypt.genSalt(10);
+      body.password = await bcrypt.hash(body.password, salt);
+    } else {
+      delete body.password;
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(params.id, body, {
+      new: true,
+      runValidators: true
+    })
+      .select('-password')
+      .populate('role', 'name');
+
+    if (!updatedUser) {
+      return NextResponse.json({ success: false, message: 'User update failed.' }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      { success: true, message: 'User details updated successfully.', data: updatedUser },
+      { status: 200 }
+    );
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   DELETE /api/users/[id]
- * @desc    Delete a single record by ID
- */
+// DELETE: Delete User Account
 export async function DELETE(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const deletedUser = await User.findByIdAndDelete(params.id);
 
-    const data = await Model.findByIdAndDelete(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, message: 'Deleted successfully' }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!deletedUser) {
+      return NextResponse.json({ success: false, message: 'User not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, message: 'User deleted successfully.' }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }

@@ -1,58 +1,56 @@
-'use client';
-
+"use client";
 import { createContext, useContext, useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
 
-const AuthContext = createContext(null);
+const AuthContext = createContext({
+  user: null,
+  isAuthenticated: false,
+  loading: true,
+  login: () => {},
+  logout: () => {}
+});
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
-  const router = useRouter();
 
   useEffect(() => {
-    const storedToken = localStorage.getItem('crm_token');
-    const storedUser = localStorage.getItem('crm_user');
-
-    if (storedToken && storedUser) {
-      setToken(storedToken);
+    // Basic check for logged in user state
+    const checkUser = async () => {
       try {
-        setUser(JSON.parse(storedUser));
-      } catch (e) {
+        const res = await fetch('/api/auth/me');
+        const data = await res.json();
+        if (data.success) {
+          setUser(data.user);
+        }
+      } catch (err) {
         setUser(null);
+      } finally {
+        setLoading(false);
       }
-    }
-    setLoading(false);
+    };
+    checkUser();
   }, []);
 
-  const login = async (email, password) => {
-    const res = await api.login({ email, password });
-    if (res.success && res.token) {
-      localStorage.setItem('crm_token', res.token);
-      localStorage.setItem('crm_user', JSON.stringify(res.user));
-      setToken(res.token);
-      setUser(res.user);
-      router.push('/');
-      return res;
-    }
-    throw new Error(res.error || 'Login failed');
+  const login = (userData) => {
+    setUser(userData);
   };
 
-  const logout = () => {
-    localStorage.removeItem('crm_token');
-    localStorage.removeItem('crm_user');
-    setToken(null);
+  const logout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
     setUser(null);
-    router.push('/login');
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, isAuthenticated: !!token }}>
+    <AuthContext.Provider value={{ user, setUser, isAuthenticated: !!user, loading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
-export const useAuth = () => useContext(AuthContext);
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    return { user: null, isAuthenticated: false, loading: false };
+  }
+  return context;
+};

@@ -1,85 +1,77 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Model from '@/models/Client';
-import { verifyAuth } from '@/middleware/auth';
+import Client from '@/models/Client';
 
-/**
- * @route   GET /api/clients
- * @desc    Get all records with filters, search, pagination, and sorting
- * @query   page, limit, search, sortBy, sortOrder, [any field name for exact match filter]
- * @return  { success: true, data: Array, total: Number, page: Number }
- */
+// GET: Fetch clients with search & status filters
 export async function GET(req) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const { searchParams } = new URL(req.url);
-    const page = parseInt(searchParams.get('page')) || 1;
-    const limit = parseInt(searchParams.get('limit')) || 15;
-    const search = searchParams.get('search') || '';
-    const sortBy = searchParams.get('sortBy') || 'createdAt';
-    const sortOrder = searchParams.get('sortOrder') === 'asc' ? 1 : -1;
+    const status = searchParams.get('status');
+    const search = searchParams.get('search');
 
     let query = {};
-    // Dynamic search logic
+
+    if (status && status !== 'All') {
+      query.status = status;
+    }
+
     if (search) {
       query.$or = [
         { name: { $regex: search, $options: 'i' } },
-        { title: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } }
+        { phone: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+        { cnic: { $regex: search, $options: 'i' } }
       ];
     }
 
-    // Add exact match filters for any other query params provided
-    for (const [key, value] of searchParams.entries()) {
-      if (!['page', 'limit', 'search', 'sortBy', 'sortOrder'].includes(key)) {
-        query[key] = value;
-      }
-    }
+    const clients = await Client.find(query)
+      .populate('assignedTo', 'firstName lastName email')
+      .sort({ createdAt: -1 });
 
-    const data = await Model.find(query)
-      .sort({ [sortBy]: sortOrder })
-      .skip((page - 1) * limit)
-      .limit(limit);
-      
-    const total = await Model.countDocuments(query);
-
-    return NextResponse.json({ success: true, total, page, totalPages: Math.ceil(total / limit), data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    return NextResponse.json({ success: true, count: clients.length, data: clients }, { status: 200 });
+  } catch (error) {
+    console.error("GET Clients Error:", error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   POST /api/clients
- * @desc    Create a new record
- * @body    { ...fields }
- * @return  { success: true, data: Object }
- */
+// POST: Create a new Client
 export async function POST(req) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const body = await req.json();
-    const newData = await Model.create(body);
-    return NextResponse.json({ success: true, data: newData }, { status: 201 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
-}
 
-/**
- * @route   DELETE /api/clients
- * @desc    Delete all records (Use with extreme caution!)
- */
-export async function DELETE(req) {
-  try {
-    await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    
-    // Optional: add strict role check here
-    await Model.deleteMany({});
-    return NextResponse.json({ success: true, message: 'All records deleted.' }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    const { name, phone, email, cnic, address, city, status, assignedTo, remarks } = body;
+
+    if (!name || !phone) {
+      return NextResponse.json(
+        { success: false, message: 'Name and Phone number are required.' },
+        { status: 400 }
+      );
+    }
+
+    const newClient = await Client.create({
+      name,
+      phone,
+      email,
+      cnic,
+      address,
+      city,
+      status: status || 'Active',
+      assignedTo: assignedTo || null,
+      remarks
+    });
+
+    const populatedClient = await Client.findById(newClient._id)
+      .populate('assignedTo', 'firstName lastName');
+
+    return NextResponse.json(
+      { success: true, message: 'Client created successfully.', data: populatedClient },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("POST Client Error:", error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }

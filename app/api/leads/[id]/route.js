@@ -1,53 +1,63 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Model from '@/models/Lead';
-import { verifyAuth } from '@/middleware/auth';
+import Lead from '@/models/Lead';
 
-/**
- * @route   GET /api/leads/[id]
- * @desc    Get a single record by ID
- */
+// GET: Single Lead Details
 export async function GET(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const lead = await Lead.findById(params.id)
+      .populate('assignedTo', 'firstName lastName email')
+      .populate('interestedProject', 'projectName location');
 
-    const data = await Model.findById(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!lead) {
+      return NextResponse.json({ success: false, message: 'Lead record not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, data: lead }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   PUT /api/leads/[id]
- * @desc    Update a single record by ID
- */
+// PUT: Update Lead Details or Status
 export async function PUT(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
     const body = await req.json();
-    const data = await Model.findByIdAndUpdate(params.id, body, { new: true, runValidators: true });
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+
+    const updatedLead = await Lead.findByIdAndUpdate(params.id, body, {
+      new: true,
+      runValidators: true
+    })
+      .populate('assignedTo', 'firstName lastName')
+      .populate('interestedProject', 'projectName');
+
+    if (!updatedLead) {
+      return NextResponse.json({ success: false, message: 'Lead update failed.' }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      { success: true, message: 'Lead updated successfully.', data: updatedLead },
+      { status: 200 }
+    );
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
 
-/**
- * @route   DELETE /api/leads/[id]
- * @desc    Delete a single record by ID
- */
+// DELETE: Delete Lead Record
 export async function DELETE(req, { params }) {
   try {
     await connectDB();
-    const auth = verifyAuth(req);
-    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const deletedLead = await Lead.findByIdAndDelete(params.id);
 
-    const data = await Model.findByIdAndDelete(params.id);
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, message: 'Deleted successfully' }, { status: 200 });
-  } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    if (!deletedLead) {
+      return NextResponse.json({ success: false, message: 'Lead record not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, message: 'Lead deleted successfully.' }, { status: 200 });
+  } catch (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
 }
