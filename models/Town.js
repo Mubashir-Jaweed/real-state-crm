@@ -1,10 +1,10 @@
 import mongoose from 'mongoose';
 
-const townSchema = new mongoose.Schema({
-  state: { type: String, required: true },
-  city: { type: String, required: true },
-  townName: { type: String, required: true, unique: true },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+const TownSchema = new mongoose.Schema({
+  state: { type: String, default: 'Sindh' },
+  city: { type: String, default: 'Karachi' },
+  townName: { type: String, required: true },
+  unionCouncil: { type: String, default: '' }
 }, { timestamps: true });
 
-export default mongoose.models.Town || mongoose.model('Town', townSchema);
+export default mongoose.models.Town || mongoose.model('Town', TownSchema);
