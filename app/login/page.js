@@ -42,7 +42,7 @@ export default function LoginPage() {
         
         {/* Header */}
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-slate-800 tracking-tight">ALGHAFOOR CRM</h1>
+          <h1 className="text-2xl font-bold text-slate-800 tracking-tight">RealState CRM</h1>
           <p className="text-sm text-slate-500 mt-1">Real Estate Management System</p>
         </div>
 
