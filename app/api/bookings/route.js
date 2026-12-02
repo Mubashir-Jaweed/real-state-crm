@@ -1,88 +1,220 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Booking from '@/models/Booking';
 import Inventory from '@/models/Inventory';
+import Client from '@/models/Client';
+import Project from '@/models/Project';
+import { requireAuth } from '@/lib/auth';
 
-// GET: Fetch all bookings with search and status filters
+const VALID_BOOKING_STATUSES = ['Pending Approval', 'Approved', 'Cancelled'];
+
+function normalizeBookingStatus(status) {
+  if (!status) return 'Pending Approval';
+  if (status === 'Confirmed') return 'Approved';
+  return VALID_BOOKING_STATUSES.includes(status) ? status : null;
+}
+
+function normalizeBookingOutput(doc) {
+  if (!doc) return null;
+  const obj = doc.toObject ? doc.toObject() : doc;
+
+  const rawUnit = obj.inventory ?? obj.unit ?? null;
+  let normalizedUnit = rawUnit;
+  if (rawUnit && typeof rawUnit === 'object') {
+    const uNo = rawUnit.unitNo ?? rawUnit.unitNumber ?? '';
+    const uPrice = rawUnit.salePrice ?? rawUnit.price ?? 0;
+    const uType = rawUnit.inventoryType ?? rawUnit.unitType ?? '';
+    normalizedUnit = {
+      ...rawUnit,
+      unitNo: uNo,
+      unitNumber: uNo,
+      salePrice: uPrice,
+      price: uPrice,
+      inventoryType: uType,
+      unitType: uType
+    };
+  }
+
+  let normalizedClient = obj.client;
+  if (normalizedClient && typeof normalizedClient === 'object') {
+    const phone = normalizedClient.mobileNo ?? normalizedClient.phone ?? '';
+    normalizedClient = { ...normalizedClient, mobileNo: phone, phone };
+  }
+
+  let normalizedProject = obj.project;
+  if (normalizedProject && typeof normalizedProject === 'object') {
+    const pName = normalizedProject.name ?? normalizedProject.projectName ?? '';
+    normalizedProject = { ...normalizedProject, name: pName, projectName: pName };
+  }
+
+  const netSaleAmount = obj.netSaleAmount ?? obj.actualPrice ?? obj.totalAmount ?? 0;
+  const actualPrice = obj.actualPrice ?? netSaleAmount;
+  const canonicalStatus = normalizeBookingStatus(obj.status) || obj.status;
+
+  return {
+    ...obj,
+    status: canonicalStatus,
+    inventory: normalizedUnit,
+    unit: normalizedUnit,
+    client: normalizedClient,
+    project: normalizedProject,
+    actualPrice,
+    netSaleAmount,
+    totalAmount: netSaleAmount,
+    downPayment: obj.downPayment ?? 0
+  };
+}
+
 export async function GET(req) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
   try {
     await connectDB();
     const { searchParams } = new URL(req.url);
     const status = searchParams.get('status');
-    const search = searchParams.get('search');
+    const search = searchParams.get('search')?.trim().toLowerCase();
 
-    let query = {};
-
+    const query = {};
     if (status && status !== 'All') {
-      query.status = status;
+      if (status === 'Approved' || status === 'Confirmed') {
+        query.status = { $in: ['Approved', 'Confirmed'] };
+      } else {
+        query.status = status;
+      }
     }
 
     const bookings = await Booking.find(query)
-      .populate('client', 'name phone email cnic')
-      .populate('project', 'projectName location')
-      .populate('unit', 'unitNumber block floor unitType price')
+      .populate('client', 'name mobileNo phone email cmc cnic')
+      .populate('project', 'name projectName address location')
+      .populate('inventory', 'unitNo unitNumber block floor inventoryType unitType salePrice price')
       .populate('bookedBy', 'firstName lastName')
       .sort({ createdAt: -1 });
 
-    // Client-side search filtering if search term provided
-    let filteredBookings = bookings;
+    let normalized = bookings.map(normalizeBookingOutput);
     if (search) {
-      const term = search.toLowerCase();
-      filteredBookings = bookings.filter((b) => 
-        b.client?.name?.toLowerCase().includes(term) ||
-        b.client?.phone?.includes(term) ||
-        b.project?.projectName?.toLowerCase().includes(term) ||
-        b.unit?.unitNumber?.toLowerCase().includes(term)
+      normalized = normalized.filter(
+        (b) =>
+          b.client?.name?.toLowerCase().includes(search) ||
+          b.client?.phone?.includes(search) ||
+          b.project?.projectName?.toLowerCase().includes(search) ||
+          b.unit?.unitNumber?.toLowerCase().includes(search)
       );
     }
 
-    return NextResponse.json({ success: true, count: filteredBookings.length, data: filteredBookings }, { status: 200 });
+    return NextResponse.json({ success: true, count: normalized.length, data: normalized }, { status: 200 });
   } catch (error) {
-    console.error("GET Bookings Error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    console.error('GET Bookings Error:', error);
+    return NextResponse.json({ success: false, message: 'Failed to fetch bookings.' }, { status: 500 });
   }
 }
 
-// POST: Create a new property booking
 export async function POST(req) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
   try {
     await connectDB();
     const body = await req.json();
 
-    const { client, project, unit, bookingDate, totalAmount, downPayment, status, remarks } = body;
+    const client = body.client;
+    const project = body.project;
+    const inventoryId = body.inventory ?? body.unit;
+    const actualPrice = Number(body.actualPrice ?? body.totalAmount ?? 0);
+    const netSaleAmount = Number(body.netSaleAmount ?? body.totalAmount ?? actualPrice);
+    const downPayment = Number(body.downPayment ?? 0);
 
-    if (!client || !project || !unit || !totalAmount) {
+    if (!client || !project || !inventoryId || !Number.isFinite(netSaleAmount) || netSaleAmount <= 0) {
       return NextResponse.json(
-        { success: false, message: 'Client, Project, Unit, and Total Amount are required.' },
+        { success: false, message: 'Client, Project, Unit, and valid Sale Amount are required.' },
         { status: 400 }
+      );
+    }
+
+    if (
+      !mongoose.Types.ObjectId.isValid(client) ||
+      !mongoose.Types.ObjectId.isValid(project) ||
+      !mongoose.Types.ObjectId.isValid(inventoryId)
+    ) {
+      return NextResponse.json({ success: false, message: 'Invalid ObjectId reference.' }, { status: 400 });
+    }
+
+    if (downPayment < 0 || downPayment > netSaleAmount) {
+      return NextResponse.json(
+        { success: false, message: 'Down payment cannot be negative or exceed net sale amount.' },
+        { status: 400 }
+      );
+    }
+
+    const [clientDoc, projectDoc, unitDoc] = await Promise.all([
+      Client.findById(client),
+      Project.findById(project),
+      Inventory.findById(inventoryId)
+    ]);
+
+    if (!clientDoc) {
+      return NextResponse.json({ success: false, message: 'Selected client not found.' }, { status: 404 });
+    }
+    if (!projectDoc) {
+      return NextResponse.json({ success: false, message: 'Selected project not found.' }, { status: 404 });
+    }
+    if (!unitDoc) {
+      return NextResponse.json({ success: false, message: 'Selected inventory unit not found.' }, { status: 404 });
+    }
+
+    if (unitDoc.project && unitDoc.project.toString() !== project.toString()) {
+      return NextResponse.json(
+        { success: false, message: 'Selected inventory unit does not belong to the chosen project.' },
+        { status: 400 }
+      );
+    }
+
+    if (unitDoc.status !== 'Available') {
+      return NextResponse.json(
+        { success: false, message: `Unit is currently ${unitDoc.status} and cannot be booked.` },
+        { status: 400 }
+      );
+    }
+
+    const existingActiveBooking = await Booking.findOne({
+      $or: [{ inventory: inventoryId }, { unit: inventoryId }],
+      status: { $in: ['Pending Approval', 'Approved', 'Confirmed'] }
+    });
+
+    if (existingActiveBooking) {
+      return NextResponse.json(
+        { success: false, message: 'An active booking already exists for this inventory unit.' },
+        { status: 409 }
       );
     }
 
     const newBooking = await Booking.create({
       client,
       project,
-      unit,
-      bookingDate: bookingDate || new Date(),
-      totalAmount: Number(totalAmount),
-      downPayment: Number(downPayment) || 0,
-      status: status || 'Confirmed',
-      remarks: remarks || ''
+      inventory: inventoryId,
+      bookingDate: body.bookingDate || new Date(),
+      actualPrice: Number.isFinite(actualPrice) && actualPrice > 0 ? actualPrice : netSaleAmount,
+      netSaleAmount,
+      downPayment,
+      status: 'Pending Approval',
+      remarks: body.remarks || '',
+      bookedBy: mongoose.Types.ObjectId.isValid(auth.user.id) ? auth.user.id : null
     });
 
-    // Automatically update inventory unit status to 'Booked'
-    await Inventory.findByIdAndUpdate(unit, { status: 'Booked' });
+    await Inventory.findByIdAndUpdate(inventoryId, { status: 'Booked' });
 
-    const populatedBooking = await Booking.findById(newBooking._id)
-      .populate('client', 'name phone email')
-      .populate('project', 'projectName')
-      .populate('unit', 'unitNumber block floor');
+    const populated = await Booking.findById(newBooking._id)
+      .populate('client', 'name mobileNo phone email')
+      .populate('project', 'name projectName')
+      .populate('inventory', 'unitNo unitNumber block floor');
 
     return NextResponse.json(
-      { success: true, message: 'Booking created successfully.', data: populatedBooking },
+      { success: true, message: 'Booking submitted for approval.', data: normalizeBookingOutput(populated) },
       { status: 201 }
     );
   } catch (error) {
-    console.error("POST Booking Error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    console.error('POST Booking Error:', error);
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }

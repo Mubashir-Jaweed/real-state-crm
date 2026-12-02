@@ -1,54 +1,110 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
-import Role from '@/models/Role'; // Role model zaroor import karein
+import Role from '@/models/Role';
 import bcrypt from 'bcryptjs';
 
+function secretsMatch(provided, expected) {
+  if (!provided || !expected) return false;
+  const providedBuf = Buffer.from(String(provided));
+  const expectedBuf = Buffer.from(String(expected));
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}
+
 export async function GET() {
+  return NextResponse.json(
+    { success: false, message: 'Method not allowed. Use POST with valid seed authorization.' },
+    { status: 405 }
+  );
+}
+
+export async function POST(req) {
   try {
-    await connectDB();
+    const seedSecret = process.env.SEED_SECRET?.trim();
+    const adminEmail = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+    const adminPassword = process.env.INITIAL_ADMIN_PASSWORD;
 
-    const targetEmail = 'admin@yopmail.com';
-    const plainPassword = '12345678';
+    const missingVars = [];
+    if (!seedSecret) missingVars.push('SEED_SECRET');
+    if (!adminEmail) missingVars.push('INITIAL_ADMIN_EMAIL');
+    if (!adminPassword) missingVars.push('INITIAL_ADMIN_PASSWORD');
 
-    // 1. Check or Create 'Admin' Role according to Role.js model
-    let adminRole = await Role.findOne({ roleName: 'Admin' });
-    if (!adminRole) {
-      adminRole = await Role.create({
-        name: 'Admin',
-        description: 'Super Administrator with full system access'
-      });
+    if (missingVars.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Seed configuration incomplete. Missing required environment variables: ${missingVars.join(', ')}.`
+        },
+        { status: 500 }
+      );
     }
 
-    // 2. Hash the password for secure login testing
+    const providedSecret =
+      req.headers.get('x-seed-secret') ||
+      req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+
+    if (!secretsMatch(providedSecret, seedSecret)) {
+      return NextResponse.json(
+        { success: false, message: 'Unauthorized seed request.' },
+        { status: 401 }
+      );
+    }
+
+    await connectDB();
+
+    let adminRole = await Role.findOne({ name: 'Admin' });
+    if (!adminRole) {
+      adminRole = await Role.create({ name: 'Admin' });
+    }
+
+    const existingAdminByEmail = await User.findOne({ email: adminEmail });
+    if (existingAdminByEmail) {
+      return NextResponse.json(
+        {
+          success: true,
+          message: 'Admin user already exists. Existing account and password preserved.',
+          user: { id: existingAdminByEmail._id, email: existingAdminByEmail.email }
+        },
+        { status: 200 }
+      );
+    }
+
+    const existingAdminByRole = await User.findOne({ role: adminRole._id });
+    if (existingAdminByRole) {
+      return NextResponse.json(
+        {
+          success: true,
+          message: 'An Admin user already exists. Existing account preserved.',
+          user: { id: existingAdminByRole._id, email: existingAdminByRole.email }
+        },
+        { status: 200 }
+      );
+    }
+
     const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(plainPassword, salt);
+    const hashedPassword = await bcrypt.hash(adminPassword, salt);
 
-    // 3. Delete existing user to ensure a fresh reset
-    await User.deleteMany({ email: { $regex: new RegExp(targetEmail, 'i') } });
-
-    // 4. Create the new Admin User linked with the Role ObjectId
     const adminUser = await User.create({
-      firstName: "Admin",
-      lastName: "User", // Added fallback last name
-      email: targetEmail,
-      password: hashedPassword, // Hashed password database mein jayega
-      role: adminRole._id,      // Role ki _id map hogi
-      status: 'Active'          // CRM active user status
+      firstName: 'Admin',
+      lastName: 'User',
+      email: adminEmail,
+      password: hashedPassword,
+      role: adminRole._id,
+      status: 'Active'
     });
 
-    return NextResponse.json({
-      success: true,
-      message: 'Admin User and Role successfully created/reset!',
-      loginCredentials: {
-        email: adminUser.email,
-        password: plainPassword,
-        note: "Password has been securely hashed in the DB. Ready for Login API testing!"
-      }
-    }, { status: 201 });
-
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Initial Admin user created successfully.',
+        user: { id: adminUser._id, email: adminUser.email }
+      },
+      { status: 201 }
+    );
   } catch (error) {
-    console.error("Seeding Error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    console.error('Seeding Error:', error);
+    return NextResponse.json({ success: false, message: 'Seed operation failed.' }, { status: 500 });
   }
 }

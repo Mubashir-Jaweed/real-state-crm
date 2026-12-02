@@ -1,16 +1,11 @@
-import jwt from 'jsonwebtoken';
-import { NextResponse } from 'next/server';
+import { requireAuth, requireRole, verifyToken } from '@/lib/auth';
 
-export const verifyAuth = (req) => {
-  try {
-    const authHeader = req.headers.get('authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return { error: 'Unauthorized: No token provided', status: 401 };
-    }
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    return { user: decoded };
-  } catch (error) {
-    return { error: 'Unauthorized: Invalid token', status: 403 };
+export function verifyAuth(req) {
+  const result = requireAuth(req);
+  if (!result.authenticated) {
+    return { valid: false, user: null, response: result.response };
   }
-};
+  return { valid: true, user: result.user, response: null };
+}
+
+export { requireAuth, requireRole, verifyToken };

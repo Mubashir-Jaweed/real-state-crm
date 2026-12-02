@@ -4,6 +4,7 @@ import User from '@/models/User';
 import Role from '@/models/Role';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '@/lib/auth';
 
 export async function POST(req) {
   try {
@@ -12,65 +13,59 @@ export async function POST(req) {
 
     if (!email || !password) {
       return NextResponse.json(
-        { success: false, message: 'Email aur Password dono zaroori hain.' },
+        { success: false, message: 'Email and password are required.' },
         { status: 400 }
       );
     }
 
-    // User check and role population according to models
-    const user = await User.findOne({ email: email.toLowerCase() }).populate('role');
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).populate('role');
     if (!user) {
       return NextResponse.json(
-        { success: false, message: 'Ghalt Email ya Password.' },
+        { success: false, message: 'Invalid email or password.' },
         { status: 401 }
       );
     }
 
-    // Password verification
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return NextResponse.json(
-        { success: false, message: 'Ghalt Email ya Password.' },
+        { success: false, message: 'Invalid email or password.' },
         { status: 401 }
       );
     }
 
     if (user.status !== 'Active') {
       return NextResponse.json(
-        { success: false, message: 'Aapka account inactive hai. Admin se rabta karein.' },
+        { success: false, message: 'Account is inactive. Please contact administrator.' },
         { status: 403 }
       );
     }
 
-    // JWT Payload
     const tokenData = {
-      id: user._id,
+      id: user._id.toString(),
       email: user.email,
       role: user.role ? user.role.name : 'User',
       firstName: user.firstName,
       lastName: user.lastName
     };
 
-    const token = jwt.sign(
-      tokenData,
-      process.env.JWT_SECRET || 'alghafoor_crm_jwt_secret_key_2026',
-      { expiresIn: '7d' }
+    const token = jwt.sign(tokenData, getJwtSecret(), { expiresIn: '7d' });
+
+    const response = NextResponse.json(
+      {
+        success: true,
+        message: 'Login successful.',
+        user: {
+          id: user._id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          email: user.email,
+          role: user.role ? user.role.name : 'User'
+        }
+      },
+      { status: 200 }
     );
 
-    const response = NextResponse.json({
-      success: true,
-      message: 'Login Successful!',
-      user: {
-        id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        role: user.role ? user.role.name : 'User'
-      },
-      token
-    }, { status: 200 });
-
-    // Set HTTP-Only Cookie
     response.cookies.set('token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -80,9 +75,11 @@ export async function POST(req) {
     });
 
     return response;
-
   } catch (error) {
-    console.error("Login API Error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    console.error('Login API Error:', error);
+    return NextResponse.json(
+      { success: false, message: 'Authentication failed.' },
+      { status: 500 }
+    );
   }
 }

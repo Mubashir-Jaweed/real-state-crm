@@ -1,26 +1,29 @@
 "use client";
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { 
-  LayoutDashboard, 
-  Users, 
-  Briefcase, 
-  Building2, 
-  Home, 
-  CreditCard, 
-  CheckSquare, 
-  Shield, 
-  PhoneCall, 
-  Percent, 
-  CheckCircle2, 
-  MessageSquare, 
-  DollarSign, 
-  BarChart3, 
-  Settings 
+import {
+  LayoutDashboard,
+  Users,
+  Briefcase,
+  Building2,
+  Home,
+  CreditCard,
+  CheckSquare,
+  Shield,
+  PhoneCall,
+  Percent,
+  CheckCircle2,
+  MessageSquare,
+  DollarSign,
+  BarChart3,
+  Settings
 } from 'lucide-react';
 
-export default function Sidebar() {
+export default function Sidebar({ companyConfig }) {
   const pathname = usePathname();
+  const companyName = companyConfig?.name || 'CRM';
+  const companyLogoUrl = companyConfig?.logoUrl || '';
+  const initial = companyName.charAt(0).toUpperCase();
 
   const navItems = [
     { label: 'Dashboard', href: '/', icon: LayoutDashboard },
@@ -44,12 +47,20 @@ export default function Sidebar() {
   return (
     <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col h-screen border-r border-slate-800 select-none">
       <div className="p-5 border-b border-slate-800 flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-lg shadow-md">
-          A
-        </div>
-        <div>
-          <h2 className="font-bold text-white text-base tracking-tight">Al Ghafoor CRM</h2>
-          <p className="text-xs text-slate-400">Enterprise Edition</p>
+        {companyLogoUrl ? (
+          <img
+            src={companyLogoUrl}
+            alt={companyName}
+            className="w-8 h-8 rounded-lg object-cover bg-slate-800"
+          />
+        ) : (
+          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-lg shadow-md">
+            {initial}
+          </div>
+        )}
+        <div className="min-w-0">
+          <h2 className="font-bold text-white text-base tracking-tight truncate">{companyName}</h2>
+          <p className="text-xs text-slate-400">Management System</p>
         </div>
       </div>
 

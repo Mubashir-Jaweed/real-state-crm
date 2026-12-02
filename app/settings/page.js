@@ -1,23 +1,34 @@
 "use client";
 import { useState, useEffect } from 'react';
-import { Save, Settings, Shield, Globe, Mail, Phone, CreditCard } from 'lucide-react';
+import { Save } from 'lucide-react';
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [envManaged, setEnvManaged] = useState({});
   const [formData, setFormData] = useState({
-    companyName: 'Al-Ghafoor Group',
-    currency: 'PKR',
+    companyName: '',
+    currency: '',
+    timezone: '',
     supportEmail: '',
-    phone: ''
+    phone: '',
+    address: ''
   });
 
   const fetchSettings = async () => {
     try {
-      const res = await fetch('/api/settings');
+      const res = await fetch('/api/settings', { credentials: 'include' });
       const data = await res.json();
       if (data.success && data.data) {
-        setFormData(data.data);
+        setFormData({
+          companyName: data.data.companyName || '',
+          currency: data.data.currency || '',
+          timezone: data.data.timezone || '',
+          supportEmail: data.data.supportEmail || '',
+          phone: data.data.phone || '',
+          address: data.data.address || ''
+        });
+        setEnvManaged(data.data.envManaged || {});
       }
     } catch (err) {
       console.error('Error fetching settings:', err);
@@ -37,13 +48,16 @@ export default function SettingsPage() {
       const res = await fetch('/api/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(formData)
       });
       const data = await res.json();
       if (data.success) {
-        alert('Settings updated successfully!');
+        alert('Settings updated successfully.');
+      } else {
+        alert(data.message || 'Failed to save settings.');
       }
-    } catch (err) {
+    } catch {
       alert('Failed to save settings.');
     } finally {
       setSaving(false);
@@ -56,33 +70,61 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      
       <div>
         <h1 className="text-2xl font-bold text-slate-800">System Preferences & Settings</h1>
-        <p className="text-sm text-slate-500">Configure global platform details, default currency, and support contacts</p>
+        <p className="text-sm text-slate-500">
+          Company identity is sourced from deployment environment configuration; editable fallback contact details are managed below.
+        </p>
       </div>
 
       <form onSubmit={handleSaveSettings} className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Company / Organization Name</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">
+            Company / Organization Name (Environment Configured)
+          </label>
           <input
             type="text"
-            required
+            disabled
             value={formData.companyName}
-            onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-lg text-sm text-slate-600 cursor-not-allowed"
           />
         </div>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">System Currency</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              System Currency (Environment Configured)
+            </label>
             <input
               type="text"
-              required
+              disabled
               value={formData.currency}
-              onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-lg text-sm text-slate-600 cursor-not-allowed"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Timezone (Environment Configured)
+            </label>
+            <input
+              type="text"
+              disabled
+              value={formData.timezone}
+              className="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-lg text-sm text-slate-600 cursor-not-allowed"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Support Email</label>
+            <input
+              type="email"
+              disabled={Boolean(envManaged.supportEmail)}
+              value={formData.supportEmail}
+              onChange={(e) => setFormData({ ...formData, supportEmail: e.target.value })}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-50 disabled:text-slate-600"
             />
           </div>
 
@@ -90,20 +132,22 @@ export default function SettingsPage() {
             <label className="block text-xs font-semibold text-slate-600 mb-1">Support Phone</label>
             <input
               type="text"
+              disabled={Boolean(envManaged.phone)}
               value={formData.phone}
               onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-50 disabled:text-slate-600"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Support Email</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Office Address</label>
           <input
-            type="email"
-            value={formData.supportEmail}
-            onChange={(e) => setFormData({ ...formData, supportEmail: e.target.value })}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+            type="text"
+            disabled={Boolean(envManaged.address)}
+            value={formData.address}
+            onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-50 disabled:text-slate-600"
           />
         </div>
 
@@ -117,7 +161,6 @@ export default function SettingsPage() {
           </button>
         </div>
       </form>
-
     </div>
   );
 }

@@ -1,60 +1,115 @@
+// app/api/clients/[id]/route.js
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Client from '@/models/Client';
+import { requireAuth } from '@/lib/auth';
 
-// GET: Single Client Details
+function normalizeClientOutput(doc) {
+  if (!doc) return null;
+  const obj = doc.toObject ? doc.toObject() : doc;
+  const mobileNo = obj.mobileNo ?? obj.phone ?? '';
+  const cmc = obj.cmc ?? obj.cnic ?? '';
+  const assignTo = obj.assignTo ?? obj.assignedTo ?? null;
+
+  return {
+    ...obj,
+    mobileNo,
+    phone: mobileNo,
+    cmc,
+    cnic: cmc,
+    assignTo,
+    assignedTo: assignTo
+  };
+}
+
 export async function GET(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid client ID.' }, { status: 400 });
+  }
+
   try {
     await connectDB();
-    const client = await Client.findById(params.id)
-      .populate('assignedTo', 'firstName lastName email');
-
+    const client = await Client.findById(params.id).populate('assignTo', 'firstName lastName email');
     if (!client) {
       return NextResponse.json({ success: false, message: 'Client not found.' }, { status: 404 });
     }
-
-    return NextResponse.json({ success: true, data: client }, { status: 200 });
+    return NextResponse.json({ success: true, data: normalizeClientOutput(client) }, { status: 200 });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
 
-// PUT: Update Client Details
 export async function PUT(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid client ID.' }, { status: 400 });
+  }
+
   try {
     await connectDB();
     const body = await req.json();
+    const updates = {};
 
-    const updatedClient = await Client.findByIdAndUpdate(params.id, body, {
-      new: true,
-      runValidators: true
-    }).populate('assignedTo', 'firstName lastName');
-
-    if (!updatedClient) {
-      return NextResponse.json({ success: false, message: 'Client update failed.' }, { status: 404 });
+    if (body.name !== undefined) updates.name = body.name.trim();
+    if (body.mobileNo !== undefined || body.phone !== undefined) {
+      updates.mobileNo = (body.mobileNo ?? body.phone).trim();
+    }
+    if (body.cmc !== undefined || body.cnic !== undefined) {
+      updates.cmc = (body.cmc ?? body.cnic).trim();
+    }
+    if (body.email !== undefined) updates.email = body.email.trim();
+    if (body.address !== undefined) updates.address = body.address;
+    if (body.city !== undefined) updates.city = body.city;
+    if (body.status !== undefined) updates.status = body.status;
+    if (body.remarks !== undefined) updates.remarks = body.remarks;
+    if (body.assignTo !== undefined || body.assignedTo !== undefined) {
+      const assignVal = body.assignTo ?? body.assignedTo;
+      if (assignVal && !mongoose.Types.ObjectId.isValid(assignVal)) {
+        return NextResponse.json({ success: false, message: 'Invalid assigned user ID.' }, { status: 400 });
+      }
+      updates.assignTo = assignVal || null;
     }
 
-    return NextResponse.json(
-      { success: true, message: 'Client updated successfully.', data: updatedClient },
-      { status: 200 }
-    );
-  } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-  }
-}
+    const updated = await Client.findByIdAndUpdate(params.id, updates, {
+      new: true,
+      runValidators: true
+    }).populate('assignTo', 'firstName lastName email');
 
-// DELETE: Delete Client
-export async function DELETE(req, { params }) {
-  try {
-    await connectDB();
-    const deletedClient = await Client.findByIdAndDelete(params.id);
-
-    if (!deletedClient) {
+    if (!updated) {
       return NextResponse.json({ success: false, message: 'Client not found.' }, { status: 404 });
     }
 
+    return NextResponse.json(
+      { success: true, message: 'Client updated successfully.', data: normalizeClientOutput(updated) },
+      { status: 200 }
+    );
+  } catch (error) {
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid client ID.' }, { status: 400 });
+  }
+
+  try {
+    await connectDB();
+    const deleted = await Client.findByIdAndDelete(params.id);
+    if (!deleted) {
+      return NextResponse.json({ success: false, message: 'Client not found.' }, { status: 404 });
+    }
     return NextResponse.json({ success: true, message: 'Client deleted successfully.' }, { status: 200 });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }

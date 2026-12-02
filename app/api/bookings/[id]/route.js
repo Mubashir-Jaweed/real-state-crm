@@ -1,30 +1,55 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Booking from '@/models/Booking';
 import Inventory from '@/models/Inventory';
+import Payment from '@/models/Payment';
+import { requireAuth, requireRole } from '@/lib/auth';
 
-// GET: Single Booking Details
+const VALID_BOOKING_STATUSES = ['Pending Approval', 'Approved', 'Cancelled'];
+
+function normalizeBookingStatus(status) {
+  if (status === 'Confirmed') return 'Approved';
+  return VALID_BOOKING_STATUSES.includes(status) ? status : null;
+}
+
 export async function GET(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid booking ID.' }, { status: 400 });
+  }
+
   try {
     await connectDB();
     const booking = await Booking.findById(params.id)
-      .populate('client', 'name phone email cnic address')
-      .populate('project', 'projectName location')
-      .populate('unit', 'unitNumber block floor size price')
+      .populate('client', 'name mobileNo phone email cmc cnic address')
+      .populate('project', 'name projectName address location')
+      .populate('inventory', 'unitNo unitNumber block floor size salePrice price')
       .populate('bookedBy', 'firstName lastName');
 
     if (!booking) {
       return NextResponse.json({ success: false, message: 'Booking not found.' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, data: booking }, { status: 200 });
+    const obj = booking.toObject();
+    obj.status = normalizeBookingStatus(obj.status) || obj.status;
+
+    return NextResponse.json({ success: true, data: obj }, { status: 200 });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
 
-// PUT: Update Booking Details or Status
 export async function PUT(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid booking ID.' }, { status: 400 });
+  }
+
   try {
     await connectDB();
     const body = await req.json();
@@ -34,17 +59,67 @@ export async function PUT(req, { params }) {
       return NextResponse.json({ success: false, message: 'Booking not found.' }, { status: 404 });
     }
 
-    const updatedBooking = await Booking.findByIdAndUpdate(params.id, body, {
+    const currentCanonicalStatus = normalizeBookingStatus(booking.status) || booking.status;
+    const updates = {};
+
+    if (body.status !== undefined) {
+      const canonicalStatus = normalizeBookingStatus(body.status);
+      if (!canonicalStatus) {
+        return NextResponse.json(
+          { success: false, message: 'Invalid booking status. Allowed: Pending Approval, Approved, Cancelled.' },
+          { status: 400 }
+        );
+      }
+
+      if (canonicalStatus === 'Approved' && currentCanonicalStatus !== 'Approved') {
+        const authz = await requireRole(req, ['Admin', 'Super Admin', 'Manager']);
+        if (!authz.authorized) return authz.response;
+        updates.approvedBy = mongoose.Types.ObjectId.isValid(authz.user.id) ? authz.user.id : null;
+      }
+
+      updates.status = canonicalStatus;
+    }
+
+    if (body.remarks !== undefined) updates.remarks = body.remarks;
+    if (body.bookingDate !== undefined) updates.bookingDate = body.bookingDate;
+
+    const inventoryId = booking.inventory ?? booking.unit;
+    if (updates.status && updates.status !== 'Cancelled' && currentCanonicalStatus === 'Cancelled' && inventoryId) {
+      const [unitDoc, otherActive] = await Promise.all([
+        Inventory.findById(inventoryId),
+        Booking.findOne({
+          _id: { $ne: booking._id },
+          $or: [{ inventory: inventoryId }, { unit: inventoryId }],
+          status: { $in: ['Pending Approval', 'Approved', 'Confirmed'] }
+        })
+      ]);
+
+      if ((unitDoc && unitDoc.status !== 'Available') || otherActive) {
+        return NextResponse.json(
+          { success: false, message: 'Cannot re-open booking because unit is no longer available.' },
+          { status: 400 }
+        );
+      }
+      await Inventory.findByIdAndUpdate(inventoryId, { status: 'Booked' });
+    }
+
+    const updatedBooking = await Booking.findByIdAndUpdate(params.id, updates, {
       new: true,
       runValidators: true
     })
-      .populate('client', 'name phone')
-      .populate('project', 'projectName')
-      .populate('unit', 'unitNumber');
+      .populate('client', 'name mobileNo phone')
+      .populate('project', 'name projectName')
+      .populate('inventory', 'unitNo unitNumber');
 
-    // If status changed to Cancelled, release the inventory unit back to 'Available'
-    if (body.status === 'Cancelled' && booking.status !== 'Cancelled') {
-      await Inventory.findByIdAndUpdate(booking.unit, { status: 'Available' });
+    if (updates.status === 'Cancelled' && currentCanonicalStatus !== 'Cancelled' && inventoryId) {
+      const otherActive = await Booking.findOne({
+        _id: { $ne: booking._id },
+        $or: [{ inventory: inventoryId }, { unit: inventoryId }],
+        status: { $in: ['Pending Approval', 'Approved', 'Confirmed'] }
+      });
+      if (!otherActive) {
+        await Inventory.findByIdAndUpdate(inventoryId, { status: 'Available' });
+      }
     }
 
     return NextResponse.json(
@@ -52,27 +127,53 @@ export async function PUT(req, { params }) {
       { status: 200 }
     );
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
 
-// DELETE: Delete Booking
 export async function DELETE(req, { params }) {
+  const authz = await requireRole(req, ['Admin', 'Super Admin', 'Manager']);
+  if (!authz.authorized) return authz.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid booking ID.' }, { status: 400 });
+  }
+
   try {
     await connectDB();
-    const booking = await Booking.findByIdAndDelete(params.id);
+    const confirmedPaymentCount = await Payment.countDocuments({
+      booking: params.id,
+      status: 'Confirmed'
+    });
 
+    if (confirmedPaymentCount > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Cannot delete booking with confirmed payments. Cancel or reject associated payments first.'
+        },
+        { status: 400 }
+      );
+    }
+
+    const booking = await Booking.findByIdAndDelete(params.id);
     if (!booking) {
       return NextResponse.json({ success: false, message: 'Booking not found.' }, { status: 404 });
     }
 
-    // Release associated inventory unit
-    if (booking.unit) {
-      await Inventory.findByIdAndUpdate(booking.unit, { status: 'Available' });
+    const inventoryId = booking.inventory ?? booking.unit;
+    if (inventoryId) {
+      const otherActive = await Booking.findOne({
+        $or: [{ inventory: inventoryId }, { unit: inventoryId }],
+        status: { $in: ['Pending Approval', 'Approved', 'Confirmed'] }
+      });
+      if (!otherActive) {
+        await Inventory.findByIdAndUpdate(inventoryId, { status: 'Available' });
+      }
     }
 
     return NextResponse.json({ success: true, message: 'Booking deleted successfully.' }, { status: 200 });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }

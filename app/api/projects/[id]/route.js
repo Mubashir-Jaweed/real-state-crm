@@ -1,59 +1,103 @@
+// app/api/projects/[id]/route.js
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Project from '@/models/Project';
+import { requireAuth } from '@/lib/auth';
 
-// GET: Single Project Details
+function normalizeProjectOutput(doc) {
+  if (!doc) return null;
+  const obj = doc.toObject ? doc.toObject() : doc;
+  const name = obj.name ?? obj.projectName ?? '';
+  const address = obj.address ?? obj.location ?? '';
+
+  return {
+    ...obj,
+    name,
+    projectName: name,
+    address,
+    location: address
+  };
+}
+
 export async function GET(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid project ID.' }, { status: 400 });
+  }
+
   try {
     await connectDB();
     const project = await Project.findById(params.id);
-
     if (!project) {
       return NextResponse.json({ success: false, message: 'Project not found.' }, { status: 404 });
     }
-
-    return NextResponse.json({ success: true, data: project }, { status: 200 });
+    return NextResponse.json({ success: true, data: normalizeProjectOutput(project) }, { status: 200 });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
 
-// PUT: Update Project
 export async function PUT(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid project ID.' }, { status: 400 });
+  }
+
   try {
     await connectDB();
     const body = await req.json();
+    const updates = {};
 
-    const updatedProject = await Project.findByIdAndUpdate(params.id, body, {
+    if (body.name !== undefined || body.projectName !== undefined) {
+      updates.name = (body.name ?? body.projectName).trim();
+    }
+    if (body.address !== undefined || body.location !== undefined) {
+      updates.address = (body.address ?? body.location).trim();
+    }
+    if (body.projectType !== undefined) updates.projectType = body.projectType;
+    if (body.totalUnits !== undefined) updates.totalUnits = Number(body.totalUnits) || 0;
+    if (body.status !== undefined) updates.status = body.status;
+    if (body.description !== undefined) updates.description = body.description;
+
+    const updated = await Project.findByIdAndUpdate(params.id, updates, {
       new: true,
       runValidators: true
     });
 
-    if (!updatedProject) {
-      return NextResponse.json({ success: false, message: 'Project update failed.' }, { status: 404 });
-    }
-
-    return NextResponse.json(
-      { success: true, message: 'Project updated successfully.', data: updatedProject },
-      { status: 200 }
-    );
-  } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-  }
-}
-
-// DELETE: Delete Project
-export async function DELETE(req, { params }) {
-  try {
-    await connectDB();
-    const deletedProject = await Project.findByIdAndDelete(params.id);
-
-    if (!deletedProject) {
+    if (!updated) {
       return NextResponse.json({ success: false, message: 'Project not found.' }, { status: 404 });
     }
 
+    return NextResponse.json(
+      { success: true, message: 'Project updated successfully.', data: normalizeProjectOutput(updated) },
+      { status: 200 }
+    );
+  } catch (error) {
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req, { params }) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
+  if (!mongoose.Types.ObjectId.isValid(params.id)) {
+    return NextResponse.json({ success: false, message: 'Invalid project ID.' }, { status: 400 });
+  }
+
+  try {
+    await connectDB();
+    const deleted = await Project.findByIdAndDelete(params.id);
+    if (!deleted) {
+      return NextResponse.json({ success: false, message: 'Project not found.' }, { status: 404 });
+    }
     return NextResponse.json({ success: true, message: 'Project deleted successfully.' }, { status: 200 });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }

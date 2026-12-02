@@ -4,54 +4,70 @@ import Booking from '@/models/Booking';
 import Payment from '@/models/Payment';
 import Lead from '@/models/Lead';
 import Inventory from '@/models/Inventory';
+import { requireAuth } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(req) {
+  const auth = requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+
   try {
     await connectDB();
 
-    const [bookings, payments, leads, inventory] = await Promise.all([
-      Booking.find({ status: 'Confirmed' }).populate('project', 'projectName'),
+    const [approvedBookings, confirmedPayments, leads, inventory] = await Promise.all([
+      Booking.find({ status: { $in: ['Approved', 'Confirmed'] } }),
       Payment.find({ status: 'Confirmed' }),
       Lead.find(),
       Inventory.find()
     ]);
 
-    const totalSalesRevenue = bookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
-    const totalCollections = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+    const approvedBookingIds = new Set(approvedBookings.map((b) => b._id.toString()));
+
+    const totalSalesRevenue = approvedBookings.reduce(
+      (sum, b) => sum + Number(b.netSaleAmount ?? b.actualPrice ?? b.totalAmount ?? 0),
+      0
+    );
+    const totalCollections = confirmedPayments
+      .filter((p) => !p.booking || approvedBookingIds.has(p.booking.toString()))
+      .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
     const totalReceivables = Math.max(0, totalSalesRevenue - totalCollections);
 
     const totalUnits = inventory.length;
-    const soldUnits = inventory.filter(i => i.status === 'Booked' || i.status === 'Sold').length;
-    const occupancyRate = totalUnits > 0 ? ((soldUnits / totalUnits) * 100).toFixed(1) : 0;
+    const soldUnits = inventory.filter((i) => i.status === 'Booked' || i.status === 'Sold').length;
+    const occupancyRate = totalUnits > 0 ? ((soldUnits / totalUnits) * 100).toFixed(1) : '0.0';
 
     const totalLeads = leads.length;
-    const closedWonLeads = leads.filter(l => l.status === 'Closed / Won').length;
-    const leadConversionRate = totalLeads > 0 ? ((closedWonLeads / totalLeads) * 100).toFixed(1) : 0;
+    const closedWonLeads = leads.filter((l) =>
+      ['Close Won', 'Closed / Won', 'Converted', 'Won'].includes(l.status)
+    ).length;
+    const leadConversionRate = totalLeads > 0 ? ((closedWonLeads / totalLeads) * 100).toFixed(1) : '0.0';
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        financials: {
-          totalSalesRevenue,
-          totalCollections,
-          totalReceivables,
-          totalBookingsCount: bookings.length
-        },
-        inventory: {
-          totalUnits,
-          soldUnits,
-          availableUnits: totalUnits - soldUnits,
-          occupancyRate
-        },
-        leads: {
-          totalLeads,
-          closedWonLeads,
-          leadConversionRate
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          financials: {
+            totalSalesRevenue,
+            totalCollections,
+            totalReceivables,
+            totalBookingsCount: approvedBookings.length
+          },
+          inventory: {
+            totalUnits,
+            soldUnits,
+            availableUnits: Math.max(0, totalUnits - soldUnits),
+            occupancyRate
+          },
+          leads: {
+            totalLeads,
+            closedWonLeads,
+            leadConversionRate
+          }
         }
-      }
-    }, { status: 200 });
+      },
+      { status: 200 }
+    );
   } catch (error) {
-    console.error("GET Reports Error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    console.error('GET Reports Error:', error);
+    return NextResponse.json({ success: false, message: 'Failed to generate report.' }, { status: 500 });
   }
 }

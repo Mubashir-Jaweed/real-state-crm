@@ -2,26 +2,17 @@ import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
 import Role from '@/models/Role';
-import jwt from 'jsonwebtoken';
+import { requireAuth } from '@/lib/auth';
 
 export async function GET(req) {
   try {
-    const token = req.cookies.get('token')?.value;
-
-    if (!token) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthenticated user.' },
-        { status: 401 }
-      );
+    const auth = requireAuth(req);
+    if (!auth.authenticated) {
+      return auth.response;
     }
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'alghafoor_crm_jwt_secret_key_2026'
-    );
-
     await connectDB();
-    const user = await User.findById(decoded.id).select('-password').populate('role');
+    const user = await User.findById(auth.user.id).select('-password').populate('role');
 
     if (!user || user.status !== 'Active') {
       return NextResponse.json(
@@ -30,18 +21,21 @@ export async function GET(req) {
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      user: {
-        id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        role: user.role ? user.role.name : 'User'
-      }
-    }, { status: 200 });
-
+    return NextResponse.json(
+      {
+        success: true,
+        user: {
+          id: user._id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          email: user.email,
+          role: user.role ? user.role.name : 'User'
+        }
+      },
+      { status: 200 }
+    );
   } catch (error) {
+    console.error('Auth Me Error:', error);
     return NextResponse.json(
       { success: false, message: 'Invalid token or session expired.' },
       { status: 401 }

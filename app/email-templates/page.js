@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from 'react';
-import { Plus, Mail, FileText, Send } from 'lucide-react';
+import { Plus } from 'lucide-react';
 
 export default function EmailTemplatesPage() {
   const [templates, setTemplates] = useState([]);
@@ -14,7 +14,7 @@ export default function EmailTemplatesPage() {
 
   const fetchTemplates = async () => {
     try {
-      const res = await fetch('/api/email-templates');
+      const res = await fetch('/api/email-templates', { credentials: 'include' });
       const data = await res.json();
       if (data.success) setTemplates(data.data);
     } catch (err) {
@@ -34,6 +34,7 @@ export default function EmailTemplatesPage() {
       const res = await fetch('/api/email-templates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(formData)
       });
       const data = await res.json();
@@ -42,7 +43,7 @@ export default function EmailTemplatesPage() {
         setFormData({ subject: '', body: '', sendOnLeadCreate: false });
         fetchTemplates();
       }
-    } catch (err) {
+    } catch {
       alert('Failed to save email template');
     }
   };
@@ -107,7 +108,7 @@ export default function EmailTemplatesPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Welcome to Al Ghafoor Group"
+                  placeholder="e.g. Welcome to {COMPANY_NAME}"
                   value={formData.subject}
                   onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 text-slate-800"
@@ -119,7 +120,7 @@ export default function EmailTemplatesPage() {
                 <textarea
                   rows={5}
                   required
-                  placeholder="Hello {CLIENT_NAME}, Thank you for inquiring about our property project..."
+                  placeholder="Hello {CLIENT_NAME}, thank you for reaching out regarding your inquiry..."
                   value={formData.body}
                   onChange={(e) => setFormData({ ...formData, body: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 text-slate-800"
