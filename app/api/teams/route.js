@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Team from '@/models/Team';
+import Team from '@/models/Team';
+import { guard } from '@/lib/policy';
 
 // GET: Fetch all sales teams with populated members
-export async function GET() {
+async function handle_GET() {
   try {
     await connectDB();
     const teams = await Team.find()
@@ -20,7 +21,7 @@ export async function GET() {
 }
 
 // POST: Create a new team
-export async function POST(req) {
+async function handle_POST(req) {
   try {
     await connectDB();
     const body = await req.json();
@@ -54,3 +55,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('teams', 'GET', handle_GET);
+export const POST = guard('teams', 'POST', handle_POST);

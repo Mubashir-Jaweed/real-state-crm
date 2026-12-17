@@ -2,7 +2,9 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
 import Project from '@/models/Project';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import { escapeRegex } from '@/lib/api-utils';
 
 function normalizeProjectOutput(doc) {
   if (!doc) return null;
@@ -19,7 +21,7 @@ function normalizeProjectOutput(doc) {
   };
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -36,11 +38,11 @@ export async function GET(req) {
 
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { projectName: { $regex: search, $options: 'i' } },
-        { address: { $regex: search, $options: 'i' } },
-        { location: { $regex: search, $options: 'i' } },
-        { projectType: { $regex: search, $options: 'i' } }
+        { name: { $regex: escapeRegex(search), $options: 'i' } },
+        { projectName: { $regex: escapeRegex(search), $options: 'i' } },
+        { address: { $regex: escapeRegex(search), $options: 'i' } },
+        { location: { $regex: escapeRegex(search), $options: 'i' } },
+        { projectType: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 
@@ -54,7 +56,7 @@ export async function GET(req) {
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -87,3 +89,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('projects', 'GET', handle_GET);
+export const POST = guard('projects', 'POST', handle_POST);

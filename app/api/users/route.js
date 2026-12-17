@@ -1,90 +1,102 @@
-import { NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
 import Role from '@/models/Role';
-import bcrypt from 'bcryptjs';
+import {
+  ok,
+  fail,
+  escapeRegex,
+  isValidObjectId,
+  parseJsonBody,
+  parsePagination,
+  paginationBody,
+  parseSort
+} from '@/lib/api-utils';
+import { guard } from '@/lib/policy';
+import { isSuperAdminName } from '@/lib/userRules';
+import { createUserSchema, zodFail } from '@/lib/schemas';
 
-// GET: Fetch users with search and role filters
-export async function GET(req) {
+async function handle_GET(req) {
   try {
     await connectDB();
     const { searchParams } = new URL(req.url);
     const roleId = searchParams.get('role');
-    const search = searchParams.get('search');
+    const search = searchParams.get('search')?.trim();
 
-    let query = {};
-
+    const query = {};
     if (roleId && roleId !== 'All') {
+      if (!isValidObjectId(roleId)) return fail('Invalid role filter.', 400);
       query.role = roleId;
     }
-
     if (search) {
-      query.$or = [
-        { firstName: { $regex: search,$options: 'i' } },
-        { lastName: { $regex: search,$options: 'i' } },
-        { email: { $regex: search,$options: 'i' } },
-        { phone: { $regex: search,$options: 'i' } }
-      ];
+      const rx = { $regex: escapeRegex(search), $options: 'i' };
+      query.$or = [{ firstName: rx }, { lastName: rx }, { email: rx }, { phone: rx }];
     }
 
-    const users = await User.find(query)
-      .select('-password')
-      .populate('role', 'name permissions')
-      .sort({ createdAt: -1 });
+    const pg = parsePagination(searchParams);
+    const sort = parseSort(searchParams, ['createdAt', 'firstName', 'email', 'status'], { createdAt: -1 });
 
-    return NextResponse.json({ success: true, count: users.length, data: users }, { status: 200 });
+    const [users, total] = await Promise.all([
+      User.find(query)
+        .select('-password')
+        .populate('role', 'name permissions')
+        .sort(sort)
+        .skip(pg.skip)
+        .limit(pg.limit),
+      pg.paginated ? User.countDocuments(query) : null
+    ]);
+
+    return ok({ count: users.length, data: users, ...paginationBody(pg, total) });
   } catch (error) {
-    console.error("GET Users Error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    console.error('GET Users Error:', error);
+    return fail('Failed to fetch users.', 500);
   }
 }
 
-// POST: Register / Create New User
-export async function POST(req) {
+async function handle_POST(req, { user: actor }) {
   try {
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) return parsedBody.response;
+
+    const parsed = createUserSchema.safeParse(parsedBody.body);
+    if (!parsed.success) return zodFail(parsed.error);
+    const data = parsed.data;
+
     await connectDB();
-    const body = await req.json();
 
-    const { firstName, lastName, email, password, phone, role, status } = body;
+    const role = await Role.findById(data.role).select('name').lean();
+    if (!role) return fail('Selected role does not exist.', 400);
 
-    if (!firstName || !email || !password || !role) {
-      return NextResponse.json(
-        { success: false, message: 'First Name, Email, Password, and Role are required.' },
-        { status: 400 }
-      );
+    if (isSuperAdminName(role.name) && !isSuperAdminName(actor.role)) {
+      return fail('Only a Super Admin can create another Super Admin.', 403);
     }
 
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser) {
-      return NextResponse.json(
-        { success: false, message: 'A user with this email address already exists.' },
-        { status: 400 }
-      );
-    }
+    const existing = await User.findOne({ email: data.email }).select('_id').lean();
+    if (existing) return fail('A user with this email address already exists.', 400);
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    const hashedPassword = await bcrypt.hash(data.password, 10);
 
-    const newUser = await User.create({
-      firstName,
-      lastName: lastName || '',
-      email: email.toLowerCase(),
+    const created = await User.create({
+      firstName: data.firstName,
+      lastName: data.lastName,
+      email: data.email,
       password: hashedPassword,
-      phone: phone || '',
-      role,
-      status: status || 'Active'
+      phone: data.phone,
+      ...(data.phoneExt !== undefined ? { phoneExt: data.phoneExt } : {}),
+      ...(data.designation !== undefined ? { designation: data.designation } : {}),
+      ...(data.team !== undefined ? { team: data.team } : {}),
+      role: data.role,
+      status: data.status
     });
 
-    const populatedUser = await User.findById(newUser._id)
-      .select('-password')
-      .populate('role', 'name');
-
-    return NextResponse.json(
-      { success: true, message: 'User created successfully.', data: populatedUser },
-      { status: 201 }
-    );
+    const populated = await User.findById(created._id).select('-password').populate('role', 'name');
+    return ok({ message: 'User created successfully.', data: populated }, 201);
   } catch (error) {
-    console.error("POST User Error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    if (error?.code === 11000) return fail('A user with this email address already exists.', 400);
+    console.error('POST User Error:', error);
+    return fail('Failed to create user.', 500);
   }
 }
+
+export const GET = guard('users', 'GET', handle_GET);
+export const POST = guard('users', 'POST', handle_POST);

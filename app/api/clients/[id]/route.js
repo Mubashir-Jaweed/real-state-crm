@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Client from '@/models/Client';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
 function normalizeClientOutput(doc) {
   if (!doc) return null;
@@ -23,7 +24,7 @@ function normalizeClientOutput(doc) {
   };
 }
 
-export async function GET(req, { params }) {
+async function handle_GET(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -43,7 +44,7 @@ export async function GET(req, { params }) {
   }
 }
 
-export async function PUT(req, { params }) {
+async function handle_PUT(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -94,7 +95,7 @@ export async function PUT(req, { params }) {
   }
 }
 
-export async function DELETE(req, { params }) {
+async function handle_DELETE(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -113,3 +114,7 @@ export async function DELETE(req, { params }) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('clients/[id]', 'GET', handle_GET);
+export const PUT = guard('clients/[id]', 'PUT', handle_PUT);
+export const DELETE = guard('clients/[id]', 'DELETE', handle_DELETE);

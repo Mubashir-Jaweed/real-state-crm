@@ -5,7 +5,16 @@ import Lead from '@/models/Lead';
 import Client from '@/models/Client';
 import Project from '@/models/Project';
 import Area from '@/models/Area';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import {
+  escapeRegex,
+  isValidObjectId,
+  parseDateParam,
+  parsePagination,
+  paginationBody,
+  parseSort
+} from '@/lib/api-utils';
 
 const VALID_LEAD_STATUSES = ['Open', 'In Progress', 'Close Won', 'Close Loss'];
 const VALID_LEAD_PRIORITIES = ['High', 'Medium', 'Low'];
@@ -58,9 +67,11 @@ async function attachPopulatedAreas(rawDocs) {
 
   const uniqueIds = [...new Set(validAreaIds)];
   const areaDocs = uniqueIds.length
-    ? await Area.find({ _id: { $in: uniqueIds } }).select('name city').lean()
+    ? await Area.find({ _id: { $in: uniqueIds } }).select('name areaName city').lean()
     : [];
-  const areaMap = new Map(areaDocs.map((a) => [a._id.toString(), a]));
+  const areaMap = new Map(
+    areaDocs.map((a) => [a._id.toString(), { ...a, name: a.name ?? a.areaName ?? '' }])
+  );
 
   return rawDocs.map((obj) => {
     const rawArea = obj.areaOfInterest;
@@ -116,7 +127,7 @@ async function attachPopulatedAreas(rawDocs) {
   });
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -125,7 +136,12 @@ export async function GET(req) {
     const { searchParams } = new URL(req.url);
     const statusParam = searchParams.get('status');
     const source = searchParams.get('source');
-    const search = searchParams.get('search')?.trim().toLowerCase();
+    const search = searchParams.get('search')?.trim();
+    const priority = searchParams.get('priority');
+    const assignTo = searchParams.get('assignTo');
+    const projectFilter = searchParams.get('project');
+    const from = parseDateParam(searchParams.get('from'));
+    const to = parseDateParam(searchParams.get('to'), true);
 
     const query = {};
     if (statusParam && statusParam !== 'All') {
@@ -147,35 +163,72 @@ export async function GET(req) {
     if (source && source !== 'All') {
       query.source = source;
     }
-
-    const leads = await Lead.find(query)
-      .populate('client', 'name mobileNo phone email city cmc cnic')
-      .populate('project', 'name projectName address location')
-      .populate('assignTo', 'firstName lastName email')
-      .populate('createdBy', 'firstName lastName email')
-      .sort({ createdAt: -1 })
-      .lean();
-
-    let normalized = await attachPopulatedAreas(leads);
-
-    if (search) {
-      normalized = normalized.filter(
-        (l) =>
-          l.name?.toLowerCase().includes(search) ||
-          l.phone?.toLowerCase().includes(search) ||
-          l.email?.toLowerCase().includes(search) ||
-          l.areaName?.toLowerCase().includes(search)
-      );
+    if (priority && priority !== 'All') {
+      query.priority = priority;
+    }
+    if (assignTo && assignTo !== 'All') {
+      if (!isValidObjectId(assignTo)) {
+        return NextResponse.json({ success: false, message: 'Invalid assignTo filter.' }, { status: 400 });
+      }
+      query.assignTo = assignTo;
+    }
+    if (projectFilter && projectFilter !== 'All') {
+      if (!isValidObjectId(projectFilter)) {
+        return NextResponse.json({ success: false, message: 'Invalid project filter.' }, { status: 400 });
+      }
+      query.project = projectFilter;
+    }
+    if (from || to) {
+      query.createdAt = {};
+      if (from) query.createdAt.$gte = from;
+      if (to) query.createdAt.$lte = to;
     }
 
-    return NextResponse.json({ success: true, count: normalized.length, data: normalized }, { status: 200 });
+    if (search) {
+      const rx = { $regex: escapeRegex(search), $options: 'i' };
+      const [clientIds, areaIds] = await Promise.all([
+        Client.find({ $or: [{ name: rx }, { mobileNo: rx }, { phone: rx }, { email: rx }, { city: rx }] })
+          .select('_id')
+          .limit(20000)
+          .lean(),
+        Area.find({ $or: [{ name: rx }, { areaName: rx }] }).select('_id').limit(2000).lean()
+      ]);
+      query.$or = [
+        { client: { $in: clientIds.map((c) => c._id) } },
+        { areaOfInterest: { $in: areaIds.map((a) => a._id) } },
+        { leadNo: rx }
+      ];
+    }
+
+    const pg = parsePagination(searchParams);
+    const sort = parseSort(searchParams, ['createdAt', 'updatedAt', 'status', 'priority'], { createdAt: -1 });
+
+    const [leads, total] = await Promise.all([
+      Lead.find(query)
+        .populate('client', 'name mobileNo phone email city cmc cnic')
+        .populate('project', 'name projectName address location')
+        .populate('assignTo', 'firstName lastName email')
+        .populate('createdBy', 'firstName lastName email')
+        .sort(sort)
+        .skip(pg.skip)
+        .limit(pg.limit)
+        .lean(),
+      pg.paginated ? Lead.countDocuments(query) : null
+    ]);
+
+    const normalized = await attachPopulatedAreas(leads);
+
+    return NextResponse.json(
+      { success: true, count: normalized.length, data: normalized, ...paginationBody(pg, total) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error('GET Leads Error:', error);
     return NextResponse.json({ success: false, message: 'Failed to fetch leads.' }, { status: 500 });
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -295,3 +348,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('leads', 'GET', handle_GET);
+export const POST = guard('leads', 'POST', handle_POST);

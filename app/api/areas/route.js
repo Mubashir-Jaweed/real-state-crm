@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
 import Area from '@/models/Area';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -17,7 +18,7 @@ export async function GET(req) {
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -47,3 +48,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('areas', 'GET', handle_GET);
+export const POST = guard('areas', 'POST', handle_POST);

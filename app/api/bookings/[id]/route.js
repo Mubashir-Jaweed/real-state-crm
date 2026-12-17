@@ -4,7 +4,8 @@ import connectDB from '@/lib/db';
 import Booking from '@/models/Booking';
 import Inventory from '@/models/Inventory';
 import Payment from '@/models/Payment';
-import { requireAuth, requireRole } from '@/lib/auth';
+import { requireAuth, requireRole } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
 const VALID_BOOKING_STATUSES = ['Pending Approval', 'Approved', 'Cancelled'];
 
@@ -13,7 +14,7 @@ function normalizeBookingStatus(status) {
   return VALID_BOOKING_STATUSES.includes(status) ? status : null;
 }
 
-export async function GET(req, { params }) {
+async function handle_GET(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -42,7 +43,7 @@ export async function GET(req, { params }) {
   }
 }
 
-export async function PUT(req, { params }) {
+async function handle_PUT(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -131,7 +132,7 @@ export async function PUT(req, { params }) {
   }
 }
 
-export async function DELETE(req, { params }) {
+async function handle_DELETE(req, { params }) {
   const authz = await requireRole(req, ['Admin', 'Super Admin', 'Manager']);
   if (!authz.authorized) return authz.response;
 
@@ -177,3 +178,7 @@ export async function DELETE(req, { params }) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('bookings/[id]', 'GET', handle_GET);
+export const PUT = guard('bookings/[id]', 'PUT', handle_PUT);
+export const DELETE = guard('bookings/[id]', 'DELETE', handle_DELETE);

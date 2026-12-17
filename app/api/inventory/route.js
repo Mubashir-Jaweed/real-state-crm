@@ -4,7 +4,9 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Inventory from '@/models/Inventory';
 import Project from '@/models/Project';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import { escapeRegex, parsePagination, paginationBody, parseSort } from '@/lib/api-utils';
 
 function normalizeInventoryOutput(doc) {
   if (!doc) return null;
@@ -32,7 +34,7 @@ function normalizeInventoryOutput(doc) {
   };
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -57,27 +59,37 @@ export async function GET(req) {
 
     if (search) {
       query.$or = [
-        { unitNo: { $regex: search, $options: 'i' } },
-        { unitNumber: { $regex: search, $options: 'i' } },
-        { block: { $regex: search, $options: 'i' } },
-        { inventoryType: { $regex: search, $options: 'i' } },
-        { unitType: { $regex: search, $options: 'i' } }
+        { unitNo: { $regex: escapeRegex(search), $options: 'i' } },
+        { unitNumber: { $regex: escapeRegex(search), $options: 'i' } },
+        { inventoryType: { $regex: escapeRegex(search), $options: 'i' } },
+        { unitType: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 
-    const units = await Inventory.find(query)
-      .populate('project', 'name projectName address location')
-      .sort({ createdAt: -1 });
+    const pg = parsePagination(searchParams);
+    const sort = parseSort(searchParams, ['createdAt', 'unitNo', 'salePrice', 'status'], { createdAt: -1 });
+
+    const [units, total] = await Promise.all([
+      Inventory.find(query)
+        .populate('project', 'name projectName address location')
+        .sort(sort)
+        .skip(pg.skip)
+        .limit(pg.limit),
+      pg.paginated ? Inventory.countDocuments(query) : null
+    ]);
 
     const normalized = units.map(normalizeInventoryOutput);
-    return NextResponse.json({ success: true, count: normalized.length, data: normalized }, { status: 200 });
+    return NextResponse.json(
+      { success: true, count: normalized.length, data: normalized, ...paginationBody(pg, total) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error('GET Inventory Error:', error);
     return NextResponse.json({ success: false, message: 'Failed to fetch inventory.' }, { status: 500 });
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -127,3 +139,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('inventory', 'GET', handle_GET);
+export const POST = guard('inventory', 'POST', handle_POST);

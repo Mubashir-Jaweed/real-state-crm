@@ -16,4 +16,8 @@ const inventorySchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 
+inventorySchema.index({ project: 1, status: 1 });
+// a unit number is unique inside a project and block
+inventorySchema.index({ project: 1, block: 1, unitNo: 1 }, { unique: true });
+
 export default mongoose.models.Inventory || mongoose.model('Inventory', inventorySchema);

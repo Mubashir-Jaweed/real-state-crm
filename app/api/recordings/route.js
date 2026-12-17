@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import Recording from '@/models/Recording';
+import Recording from '@/models/Recording';
+import { guard } from '@/lib/policy';
+import { escapeRegex } from '@/lib/api-utils';
 
 // GET: Fetch call recordings with filters and search
-export async function GET(req) {
+async function handle_GET(req) {
   try {
     await connectDB();
     const { searchParams } = new URL(req.url);
@@ -18,8 +20,8 @@ export async function GET(req) {
 
     if (search) {
       query.$or = [
-        { phoneExt: { $regex: search, $options: 'i' } },
-        { duration: { $regex: search, $options: 'i' } }
+        { phoneExt: { $regex: escapeRegex(search), $options: 'i' } },
+        { duration: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 
@@ -38,7 +40,7 @@ export async function GET(req) {
 }
 
 // POST: Add new call recording record
-export async function POST(req) {
+async function handle_POST(req) {
   try {
     await connectDB();
     const body = await req.json();
@@ -71,3 +73,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('recordings', 'GET', handle_GET);
+export const POST = guard('recordings', 'POST', handle_POST);

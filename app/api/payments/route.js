@@ -4,7 +4,10 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Payment from '@/models/Payment';
 import Booking from '@/models/Booking';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import Client from '@/models/Client';
+import { escapeRegex, parsePagination, paginationBody, parseSort } from '@/lib/api-utils';
 
 function generateReceiptNumber() {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -16,7 +19,7 @@ function isBookingApproved(status) {
   return status === 'Approved' || status === 'Confirmed';
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -25,7 +28,7 @@ export async function GET(req) {
     const { searchParams } = new URL(req.url);
     const bookingId = searchParams.get('booking');
     const paymentMethod = searchParams.get('method');
-    const search = searchParams.get('search')?.trim().toLowerCase();
+    const search = searchParams.get('search')?.trim();
 
     const query = {};
     if (bookingId && bookingId !== 'All') {
@@ -39,31 +42,44 @@ export async function GET(req) {
       query.paymentMethod = paymentMethod;
     }
 
-    const payments = await Payment.find(query)
-      .populate('client', 'name mobileNo phone email cmc cnic')
-      .populate('booking')
-      .populate('receivedBy', 'firstName lastName')
-      .sort({ paymentDate: -1 });
-
-    let filtered = payments;
     if (search) {
-      filtered = payments.filter(
-        (p) =>
-          p.receiptNumber?.toLowerCase().includes(search) ||
-          p.referenceNumber?.toLowerCase().includes(search) ||
-          p.client?.name?.toLowerCase().includes(search) ||
-          (p.client?.mobileNo || p.client?.phone || '').includes(search)
-      );
+      const rx = { $regex: escapeRegex(search), $options: 'i' };
+      const clientIds = await Client.find({ $or: [{ name: rx }, { mobileNo: rx }, { phone: rx }] })
+        .select('_id')
+        .limit(20000)
+        .lean();
+      query.$or = [
+        { receiptNumber: rx },
+        { referenceNumber: rx },
+        { client: { $in: clientIds.map((c) => c._id) } }
+      ];
     }
 
-    return NextResponse.json({ success: true, count: filtered.length, data: filtered }, { status: 200 });
+    const pg = parsePagination(searchParams);
+    const sort = parseSort(searchParams, ['paymentDate', 'createdAt', 'amount'], { paymentDate: -1 });
+
+    const [payments, total] = await Promise.all([
+      Payment.find(query)
+        .populate('client', 'name mobileNo phone email cmc cnic')
+        .populate('booking')
+        .populate('receivedBy', 'firstName lastName')
+        .sort(sort)
+        .skip(pg.skip)
+        .limit(pg.limit),
+      pg.paginated ? Payment.countDocuments(query) : null
+    ]);
+
+    return NextResponse.json(
+      { success: true, count: payments.length, data: payments, ...paginationBody(pg, total) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error('GET Payments Error:', error);
     return NextResponse.json({ success: false, message: 'Failed to fetch payments.' }, { status: 500 });
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -213,3 +229,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('payments', 'GET', handle_GET);
+export const POST = guard('payments', 'POST', handle_POST);

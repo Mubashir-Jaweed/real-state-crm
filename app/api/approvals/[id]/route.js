@@ -1,14 +1,19 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import ApprovalRequest from '@/models/ApprovalRequest';
+import ApprovalRequest from '@/models/ApprovalRequest';
+import { guard } from '@/lib/policy';
+import { isValidObjectId } from '@/lib/api-utils';
 
 // PUT: Process Approval Request (Approve or Reject)
-export async function PUT(req, { params }) {
+async function handle_PUT(req, { params, user }) {
   try {
+    if (!isValidObjectId(params?.id)) {
+      return NextResponse.json({ success: false, message: 'Invalid approval request ID.' }, { status: 400 });
+    }
     await connectDB();
     const body = await req.json();
 
-    const { status, actionBy, comments } = body;
+    const { status, comments } = body;
 
     if (!status || !['Approved', 'Rejected'].includes(status)) {
       return NextResponse.json(
@@ -21,7 +26,7 @@ export async function PUT(req, { params }) {
       params.id,
       {
         status,
-        actionBy: actionBy || null,
+        actionBy: user.id,
         comments: comments || '',
         actionAt: new Date()
       },
@@ -43,3 +48,5 @@ export async function PUT(req, { params }) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const PUT = guard('approvals/[id]', 'PUT', handle_PUT);

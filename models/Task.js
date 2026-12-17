@@ -16,4 +16,9 @@ const taskSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 
+taskSchema.index({ lead: 1 });
+taskSchema.index({ client: 1 });
+taskSchema.index({ assignedTo: 1, taskStatus: 1, dateTime: 1 });
+taskSchema.index({ taskStatus: 1, dateTime: 1 });
+
 export default mongoose.models.Task || mongoose.model('Task', taskSchema);

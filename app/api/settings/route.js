@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
 import Setting from '@/models/Setting';
 import { requireAuth } from '@/lib/auth';
-import { getPublicCompanyConfig } from '@/lib/companyConfig';
+import { getPublicCompanyConfig } from '@/lib/companyConfig';
+import { guard } from '@/lib/policy';
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -48,7 +49,7 @@ export async function GET(req) {
   }
 }
 
-export async function PUT(req) {
+async function handle_PUT(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -100,3 +101,6 @@ export async function PUT(req) {
     return NextResponse.json({ success: false, message: 'Failed to update settings.' }, { status: 500 });
   }
 }
+
+export const GET = guard('settings', 'GET', handle_GET);
+export const PUT = guard('settings', 'PUT', handle_PUT);

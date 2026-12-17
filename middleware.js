@@ -62,7 +62,6 @@ export async function middleware(request) {
     pathname === '/api/auth/login' ||
     pathname === '/api/auth/logout' ||
     pathname === '/api/auth/seed' ||
-    pathname === '/api/seed' ||
     pathname === '/api/config/public';
 
   const cookieToken = request.cookies.get('token')?.value;

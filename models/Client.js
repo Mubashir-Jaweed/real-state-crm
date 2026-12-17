@@ -20,4 +20,9 @@ const clientSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 
+clientSchema.index({ mobileNo: 1 });
+clientSchema.index({ assignTo: 1, createdAt: -1 });
+clientSchema.index({ createdAt: -1 });
+clientSchema.index({ name: 1 });
+
 export default mongoose.models.Client || mongoose.model('Client', clientSchema);

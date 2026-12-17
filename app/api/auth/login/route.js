@@ -5,11 +5,28 @@ import Role from '@/models/Role';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import {
+  attemptKey,
+  getLockRemainingMs,
+  registerFailure,
+  clearAttempts,
+  getDummyHash
+} from '@/lib/loginLimiter';
 
-export async function POST(req) {
+const INVALID = 'Invalid email or password.';
+
+async function handle_POST(req) {
   try {
-    await connectDB();
-    const { email, password } = await req.json();
+    let payload;
+    try {
+      payload = await req.json();
+    } catch {
+      return NextResponse.json({ success: false, message: 'Email and password are required.' }, { status: 400 });
+    }
+
+    const email = typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    const password = typeof payload?.password === 'string' ? payload.password : '';
 
     if (!email || !password) {
       return NextResponse.json(
@@ -18,21 +35,30 @@ export async function POST(req) {
       );
     }
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() }).populate('role');
-    if (!user) {
+    await connectDB();
+    void Role; // make sure the Role model is registered before populate
+
+    const key = attemptKey(email, req);
+    const lockedMs = await getLockRemainingMs(key);
+    if (lockedMs > 0) {
+      const minutes = Math.ceil(lockedMs / 60000);
       return NextResponse.json(
-        { success: false, message: 'Invalid email or password.' },
-        { status: 401 }
+        { success: false, message: `Too many failed attempts. Try again in ${minutes} minute(s).` },
+        { status: 429, headers: { 'Retry-After': String(Math.ceil(lockedMs / 1000)) } }
       );
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return NextResponse.json(
-        { success: false, message: 'Invalid email or password.' },
-        { status: 401 }
-      );
+    const user = await User.findOne({ email }).populate('role');
+
+    // Always run bcrypt so a missing account takes as long as a wrong password.
+    const isMatch = await bcrypt.compare(password, user?.password || getDummyHash());
+
+    if (!user || !isMatch) {
+      await registerFailure(key);
+      return NextResponse.json({ success: false, message: INVALID }, { status: 401 });
     }
+
+    await clearAttempts(key);
 
     if (user.status !== 'Active') {
       return NextResponse.json(
@@ -46,7 +72,8 @@ export async function POST(req) {
       email: user.email,
       role: user.role ? user.role.name : 'User',
       firstName: user.firstName,
-      lastName: user.lastName
+      lastName: user.lastName,
+      tokenVersion: user.tokenVersion || 0
     };
 
     const token = jwt.sign(tokenData, getJwtSecret(), { expiresIn: '7d' });
@@ -77,9 +104,8 @@ export async function POST(req) {
     return response;
   } catch (error) {
     console.error('Login API Error:', error);
-    return NextResponse.json(
-      { success: false, message: 'Authentication failed.' },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, message: 'Authentication failed.' }, { status: 500 });
   }
 }
+
+export const POST = guard('auth/login', 'POST', handle_POST);

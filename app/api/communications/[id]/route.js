@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Communication from '@/models/Communication';
 import SMSLog from '@/models/SMSLog';
-import { requireAuth, requireRole } from '@/lib/auth';
+import { requireAuth, requireRole } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
 function normalizeCommunicationItem(doc) {
   const obj = doc.toObject ? doc.toObject() : doc;
@@ -72,7 +73,7 @@ async function findRecordById(id, sourceHint) {
   return null;
 }
 
-export async function GET(req, { params }) {
+async function handle_GET(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -101,7 +102,7 @@ export async function GET(req, { params }) {
   }
 }
 
-export async function PUT(req, { params }) {
+async function handle_PUT(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -167,7 +168,7 @@ export async function PUT(req, { params }) {
   }
 }
 
-export async function DELETE(req, { params }) {
+async function handle_DELETE(req, { params }) {
   const authz = await requireRole(req, ['Admin', 'Super Admin', 'Manager']);
   if (!authz.authorized) return authz.response;
 
@@ -201,3 +202,7 @@ export async function DELETE(req, { params }) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('communications/[id]', 'GET', handle_GET);
+export const PUT = guard('communications/[id]', 'PUT', handle_PUT);
+export const DELETE = guard('communications/[id]', 'DELETE', handle_DELETE);

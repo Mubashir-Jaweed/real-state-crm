@@ -7,9 +7,12 @@ import Inventory from '@/models/Inventory';
 import Booking from '@/models/Booking';
 import Payment from '@/models/Payment';
 import Task from '@/models/Task';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
-export async function GET(req) {
+const APPROVED = ['Approved', 'Confirmed'];
+
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -35,8 +38,30 @@ export async function GET(req) {
       Inventory.countDocuments(),
       Inventory.countDocuments({ status: 'Available' }),
       Inventory.countDocuments({ status: { $in: ['Booked', 'Sold'] } }),
-      Booking.find({ status: { $in: ['Approved', 'Confirmed'] } }),
-      Payment.find({ status: 'Confirmed' }),
+      Booking.aggregate([
+        { $match: { status: { $in: APPROVED } } },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            revenue: { $sum: { $ifNull: ['$netSaleAmount', { $ifNull: ['$actualPrice', { $ifNull: ['$totalAmount', 0] }] }] } }
+          }
+        }
+      ]),
+      Payment.aggregate([
+        { $match: { status: 'Confirmed' } },
+        {
+          $lookup: {
+            from: Booking.collection.name,
+            localField: 'booking',
+            foreignField: '_id',
+            pipeline: [{ $project: { status: 1 } }],
+            as: 'bk'
+          }
+        },
+        { $match: { $or: [{ booking: null }, { 'bk.status': { $in: APPROVED } }] } },
+        { $group: { _id: null, total: { $sum: { $ifNull: ['$amount', 0] } } } }
+      ]),
       Task.countDocuments({ $or: [{ taskStatus: 'In Progress' }, { taskStatus: 'Pending' }, { status: 'Pending' }] }),
       Lead.find()
         .sort({ createdAt: -1 })
@@ -49,16 +74,9 @@ export async function GET(req) {
         .populate('inventory', 'unitNo unitNumber')
     ]);
 
-    const approvedBookingIds = new Set(approvedBookings.map((b) => b._id.toString()));
-
-    const totalRevenue = approvedBookings.reduce(
-      (acc, b) => acc + Number(b.netSaleAmount ?? b.actualPrice ?? b.totalAmount ?? 0),
-      0
-    );
-
-    const totalReceived = confirmedPayments
-      .filter((p) => !p.booking || approvedBookingIds.has(p.booking.toString()))
-      .reduce((acc, p) => acc + Number(p.amount ?? 0), 0);
+    const totalRevenue = Number(approvedBookings[0]?.revenue ?? 0);
+    const approvedCount = Number(approvedBookings[0]?.count ?? 0);
+    const totalReceived = Number(confirmedPayments[0]?.total ?? 0);
 
     const recentLeads = recentLeadsRaw.map((l) => {
       const obj = l.toObject();
@@ -95,7 +113,7 @@ export async function GET(req) {
             inventory: totalInventory,
             availableUnits,
             bookedUnits,
-            bookingsCount: approvedBookings.length,
+            bookingsCount: approvedCount,
             revenue: totalRevenue,
             receivedAmount: totalReceived,
             pendingTasks
@@ -111,3 +129,5 @@ export async function GET(req) {
     return NextResponse.json({ success: false, message: 'Failed to load dashboard stats.' }, { status: 500 });
   }
 }
+
+export const GET = guard('dashboard/stats', 'GET', handle_GET);

@@ -56,4 +56,8 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+bookingSchema.index({ client: 1 });
+bookingSchema.index({ inventory: 1 });
+bookingSchema.index({ status: 1, createdAt: -1 });
+
 export default mongoose.models.Booking || mongoose.model('Booking', bookingSchema);

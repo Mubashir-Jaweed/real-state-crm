@@ -23,17 +23,18 @@ export default function UsersPage() {
 
   const fetchRolesList = async () => {
     try {
-      const res = await fetch('/api/seed'); // Ensures seed route executes if roles missing
+      const res = await fetch('/api/roles');
       const data = await res.json();
+      if (data.success) setRoles(data.data);
     } catch (err) {
-      console.error('Error seeding initial roles:', err);
+      console.error('Error loading roles:', err);
     }
   };
 
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const url = `/api/users?role=${selectedRole}&search=${searchTerm}`;
+      const url = `/api/users?role=${encodeURIComponent(selectedRole)}&search=${encodeURIComponent(searchTerm)}`;
       const res = await fetch(url);
       const data = await res.json();
       if (data.success) {
@@ -49,6 +50,10 @@ export default function UsersPage() {
   useEffect(() => {
     fetchUsers();
   }, [selectedRole, searchTerm]);
+
+  useEffect(() => {
+    fetchRolesList();
+  }, []);
 
   const handleCreateUser = async (e) => {
     e.preventDefault();

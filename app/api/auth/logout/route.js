@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { guard } from '@/lib/policy';
 
-export async function POST() {
+async function handle_POST() {
   const response = NextResponse.json(
     { success: true, message: 'Logged out successfully.' },
     { status: 200 }
@@ -16,3 +17,5 @@ export async function POST() {
 
   return response;
 }
+
+export const POST = guard('auth/logout', 'POST', handle_POST);

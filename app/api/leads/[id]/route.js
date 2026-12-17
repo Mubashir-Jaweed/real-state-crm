@@ -4,7 +4,8 @@ import connectDB from '@/lib/db';
 import Lead from '@/models/Lead';
 import Client from '@/models/Client';
 import Area from '@/models/Area';
-import { requireAuth, requireRole } from '@/lib/auth';
+import { requireAuth, requireRole } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
 const VALID_LEAD_STATUSES = ['Open', 'In Progress', 'Close Won', 'Close Loss'];
 const VALID_LEAD_PRIORITIES = ['High', 'Medium', 'Low'];
@@ -53,7 +54,8 @@ async function normalizeSingleLead(obj) {
   if (rawArea && typeof rawArea === 'object' && rawArea.name) {
     resolvedAreaObj = rawArea;
   } else if (rawArea && mongoose.Types.ObjectId.isValid(String(rawArea))) {
-    resolvedAreaObj = await Area.findById(rawArea).select('name city').lean();
+    resolvedAreaObj = await Area.findById(rawArea).select('name areaName city').lean();
+    if (resolvedAreaObj) resolvedAreaObj = { ...resolvedAreaObj, name: resolvedAreaObj.name ?? resolvedAreaObj.areaName ?? '' };
   }
 
   const clientObj = obj.client && typeof obj.client === 'object' ? obj.client : null;
@@ -86,7 +88,7 @@ async function normalizeSingleLead(obj) {
   };
 }
 
-export async function GET(req, { params }) {
+async function handle_GET(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -113,7 +115,7 @@ export async function GET(req, { params }) {
   }
 }
 
-export async function PUT(req, { params }) {
+async function handle_PUT(req, { params }) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -200,7 +202,7 @@ export async function PUT(req, { params }) {
   }
 }
 
-export async function DELETE(req, { params }) {
+async function handle_DELETE(req, { params }) {
   const authz = await requireRole(req, ['Admin', 'Super Admin', 'Manager']);
   if (!authz.authorized) return authz.response;
 
@@ -221,3 +223,7 @@ export async function DELETE(req, { params }) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('leads/[id]', 'GET', handle_GET);
+export const PUT = guard('leads/[id]', 'PUT', handle_PUT);
+export const DELETE = guard('leads/[id]', 'DELETE', handle_DELETE);

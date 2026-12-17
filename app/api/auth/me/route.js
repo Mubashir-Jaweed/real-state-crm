@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
 import Role from '@/models/Role';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
-export async function GET(req) {
+async function handle_GET(req) {
   try {
     const auth = requireAuth(req);
     if (!auth.authenticated) {
@@ -42,3 +43,5 @@ export async function GET(req) {
     );
   }
 }
+
+export const GET = guard('auth/me', 'GET', handle_GET);

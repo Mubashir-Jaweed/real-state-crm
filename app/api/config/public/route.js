@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
-import { getPublicCompanyConfig } from '@/lib/companyConfig';
+import { getPublicCompanyConfig } from '@/lib/companyConfig';
+import { guard } from '@/lib/policy';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+async function handle_GET() {
   return NextResponse.json(
     {
       success: true,
@@ -12,3 +13,5 @@ export async function GET() {
     { status: 200 }
   );
 }
+
+export const GET = guard('config/public', 'GET', handle_GET);

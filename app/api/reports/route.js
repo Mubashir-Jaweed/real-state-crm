@@ -4,9 +4,10 @@ import Booking from '@/models/Booking';
 import Payment from '@/models/Payment';
 import Lead from '@/models/Lead';
 import Inventory from '@/models/Inventory';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -71,3 +72,5 @@ export async function GET(req) {
     return NextResponse.json({ success: false, message: 'Failed to generate report.' }, { status: 500 });
   }
 }
+
+export const GET = guard('reports', 'GET', handle_GET);

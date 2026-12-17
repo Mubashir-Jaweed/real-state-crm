@@ -6,7 +6,8 @@ import Communication from '@/models/Communication';
 import Client from '@/models/Client';
 import Project from '@/models/Project';
 import SMSMasking from '@/models/SMSMasking';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
 function normalizeCommunicationItem(doc) {
   const obj = doc.toObject ? doc.toObject() : doc;
@@ -53,7 +54,7 @@ function normalizeSMSLogItem(doc) {
   };
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -83,7 +84,7 @@ export async function GET(req) {
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -144,3 +145,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('communications', 'GET', handle_GET);
+export const POST = guard('communications', 'POST', handle_POST);

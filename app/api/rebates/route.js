@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
-import RebateConfig from '@/models/RebateConfig';
+import RebateConfig from '@/models/RebateConfig';
+import { guard } from '@/lib/policy';
 
 // GET: Fetch all rebate configurations
-export async function GET() {
+async function handle_GET() {
   try {
     await connectDB();
     const rebates = await RebateConfig.find()
@@ -20,7 +21,7 @@ export async function GET() {
 }
 
 // POST: Create a new rebate configuration rule
-export async function POST(req) {
+async function handle_POST(req) {
   try {
     await connectDB();
     const body = await req.json();
@@ -54,3 +55,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('rebates', 'GET', handle_GET);
+export const POST = guard('rebates', 'POST', handle_POST);

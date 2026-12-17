@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Client from '@/models/Client';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import { escapeRegex, parsePagination, paginationBody, parseSort } from '@/lib/api-utils';
 
 function normalizeClientOutput(doc) {
   if (!doc) return null;
@@ -23,7 +25,7 @@ function normalizeClientOutput(doc) {
   };
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -40,28 +42,39 @@ export async function GET(req) {
 
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { mobileNo: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { cmc: { $regex: search, $options: 'i' } },
-        { cnic: { $regex: search, $options: 'i' } }
+        { name: { $regex: escapeRegex(search), $options: 'i' } },
+        { mobileNo: { $regex: escapeRegex(search), $options: 'i' } },
+        { phone: { $regex: escapeRegex(search), $options: 'i' } },
+        { email: { $regex: escapeRegex(search), $options: 'i' } },
+        { cmc: { $regex: escapeRegex(search), $options: 'i' } },
+        { cnic: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 
-    const clients = await Client.find(query)
-      .populate('assignTo', 'firstName lastName email')
-      .sort({ createdAt: -1 });
+    const pg = parsePagination(searchParams);
+    const sort = parseSort(searchParams, ['createdAt', 'name', 'city'], { createdAt: -1 });
+
+    const [clients, total] = await Promise.all([
+      Client.find(query)
+        .populate('assignTo', 'firstName lastName email')
+        .sort(sort)
+        .skip(pg.skip)
+        .limit(pg.limit),
+      pg.paginated ? Client.countDocuments(query) : null
+    ]);
 
     const normalized = clients.map(normalizeClientOutput);
-    return NextResponse.json({ success: true, count: normalized.length, data: normalized }, { status: 200 });
+    return NextResponse.json(
+      { success: true, count: normalized.length, data: normalized, ...paginationBody(pg, total) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error('GET Clients Error:', error);
     return NextResponse.json({ success: false, message: 'Failed to fetch clients.' }, { status: 500 });
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -107,3 +120,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('clients', 'GET', handle_GET);
+export const POST = guard('clients', 'POST', handle_POST);

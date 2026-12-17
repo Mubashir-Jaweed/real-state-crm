@@ -5,7 +5,9 @@ import Booking from '@/models/Booking';
 import Inventory from '@/models/Inventory';
 import Client from '@/models/Client';
 import Project from '@/models/Project';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import { escapeRegex, parsePagination, paginationBody, parseSort } from '@/lib/api-utils';
 
 const VALID_BOOKING_STATUSES = ['Pending Approval', 'Approved', 'Cancelled'];
 
@@ -66,7 +68,7 @@ function normalizeBookingOutput(doc) {
   };
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -74,7 +76,7 @@ export async function GET(req) {
     await connectDB();
     const { searchParams } = new URL(req.url);
     const status = searchParams.get('status');
-    const search = searchParams.get('search')?.trim().toLowerCase();
+    const search = searchParams.get('search')?.trim();
 
     const query = {};
     if (status && status !== 'All') {
@@ -85,32 +87,48 @@ export async function GET(req) {
       }
     }
 
-    const bookings = await Booking.find(query)
-      .populate('client', 'name mobileNo phone email cmc cnic')
-      .populate('project', 'name projectName address location')
-      .populate('inventory', 'unitNo unitNumber block floor inventoryType unitType salePrice price')
-      .populate('bookedBy', 'firstName lastName')
-      .sort({ createdAt: -1 });
-
-    let normalized = bookings.map(normalizeBookingOutput);
     if (search) {
-      normalized = normalized.filter(
-        (b) =>
-          b.client?.name?.toLowerCase().includes(search) ||
-          b.client?.phone?.includes(search) ||
-          b.project?.projectName?.toLowerCase().includes(search) ||
-          b.unit?.unitNumber?.toLowerCase().includes(search)
-      );
+      const rx = { $regex: escapeRegex(search), $options: 'i' };
+      const [clientIds, projectIds, unitIds] = await Promise.all([
+        Client.find({ $or: [{ name: rx }, { mobileNo: rx }, { phone: rx }] }).select('_id').limit(20000).lean(),
+        Project.find({ $or: [{ name: rx }, { projectName: rx }] }).select('_id').limit(2000).lean(),
+        Inventory.find({ $or: [{ unitNo: rx }, { unitNumber: rx }] }).select('_id').limit(20000).lean()
+      ]);
+      query.$or = [
+        { client: { $in: clientIds.map((c) => c._id) } },
+        { project: { $in: projectIds.map((p) => p._id) } },
+        { inventory: { $in: unitIds.map((u) => u._id) } }
+      ];
     }
 
-    return NextResponse.json({ success: true, count: normalized.length, data: normalized }, { status: 200 });
+    const pg = parsePagination(searchParams);
+    const sort = parseSort(searchParams, ['createdAt', 'bookingDate', 'status'], { createdAt: -1 });
+
+    const [bookings, total] = await Promise.all([
+      Booking.find(query)
+        .populate('client', 'name mobileNo phone email cmc cnic')
+        .populate('project', 'name projectName address location')
+        .populate('inventory', 'unitNo unitNumber block floor inventoryType unitType salePrice price')
+        .populate('bookedBy', 'firstName lastName')
+        .sort(sort)
+        .skip(pg.skip)
+        .limit(pg.limit),
+      pg.paginated ? Booking.countDocuments(query) : null
+    ]);
+
+    const normalized = bookings.map(normalizeBookingOutput);
+
+    return NextResponse.json(
+      { success: true, count: normalized.length, data: normalized, ...paginationBody(pg, total) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error('GET Bookings Error:', error);
     return NextResponse.json({ success: false, message: 'Failed to fetch bookings.' }, { status: 500 });
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -218,3 +236,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('bookings', 'GET', handle_GET);
+export const POST = guard('bookings', 'POST', handle_POST);

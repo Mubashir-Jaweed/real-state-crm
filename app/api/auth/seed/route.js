@@ -3,7 +3,8 @@ import crypto from 'crypto';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
 import Role from '@/models/Role';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcryptjs';
+import { guard } from '@/lib/policy';
 
 function secretsMatch(provided, expected) {
   if (!provided || !expected) return false;
@@ -13,14 +14,14 @@ function secretsMatch(provided, expected) {
   return crypto.timingSafeEqual(providedBuf, expectedBuf);
 }
 
-export async function GET() {
+async function handle_GET() {
   return NextResponse.json(
     { success: false, message: 'Method not allowed. Use POST with valid seed authorization.' },
     { status: 405 }
   );
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   try {
     const seedSecret = process.env.SEED_SECRET?.trim();
     const adminEmail = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
@@ -108,3 +109,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: 'Seed operation failed.' }, { status: 500 });
   }
 }
+
+export const GET = guard('auth/seed', 'GET', handle_GET);
+export const POST = guard('auth/seed', 'POST', handle_POST);

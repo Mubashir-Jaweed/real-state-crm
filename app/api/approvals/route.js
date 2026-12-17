@@ -3,9 +3,10 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Booking from '@/models/Booking';
 import Inventory from '@/models/Inventory';
-import { requireAuth, requireRole } from '@/lib/auth';
+import { requireAuth, requireRole } from '@/lib/auth';
+import { guard } from '@/lib/policy';
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -28,7 +29,7 @@ export async function GET(req) {
   }
 }
 
-export async function PUT(req) {
+async function handle_PUT(req) {
   const authz = await requireRole(req, ['Admin', 'Super Admin', 'Manager']);
   if (!authz.authorized) return authz.response;
 
@@ -103,3 +104,6 @@ export async function PUT(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('approvals', 'GET', handle_GET);
+export const PUT = guard('approvals', 'PUT', handle_PUT);

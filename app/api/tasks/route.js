@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Task from '@/models/Task';
 import Client from '@/models/Client';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
+import { guard } from '@/lib/policy';
+import { escapeRegex, parsePagination, paginationBody, parseSort } from '@/lib/api-utils';
 
 const VALID_PRIORITIES = ['High', 'Moderate', 'Low'];
 const VALID_STATUSES = ['In Progress', 'Completed'];
@@ -44,7 +46,7 @@ function normalizeTaskOutput(doc) {
   };
 }
 
-export async function GET(req) {
+async function handle_GET(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -88,29 +90,43 @@ export async function GET(req) {
     if (search) {
       andConditions.push({
         $or: [
-          { taskDescription: { $regex: search, $options: 'i' } },
-          { title: { $regex: search, $options: 'i' } }
+          { taskDescription: { $regex: escapeRegex(search), $options: 'i' } },
+          { title: { $regex: escapeRegex(search), $options: 'i' } }
         ]
       });
     }
 
     const query = andConditions.length > 0 ? { $and: andConditions } : {};
 
-    const tasks = await Task.find(query)
-      .populate('assignedTo', 'firstName lastName email')
-      .populate('client', 'name mobileNo phone')
-      .populate('lead', 'status source')
-      .sort({ dateTime: 1, createdAt: -1 });
+    const pg = parsePagination(searchParams);
+    const sort = parseSort(searchParams, ['dateTime', 'createdAt', 'taskStatus', 'taskPriority'], {
+      dateTime: 1,
+      createdAt: -1
+    });
+
+    const [tasks, total] = await Promise.all([
+      Task.find(query)
+        .populate('assignedTo', 'firstName lastName email')
+        .populate('client', 'name mobileNo phone')
+        .populate('lead', 'status source')
+        .sort(sort)
+        .skip(pg.skip)
+        .limit(pg.limit),
+      pg.paginated ? Task.countDocuments(query) : null
+    ]);
 
     const normalized = tasks.map(normalizeTaskOutput);
-    return NextResponse.json({ success: true, count: normalized.length, data: normalized }, { status: 200 });
+    return NextResponse.json(
+      { success: true, count: normalized.length, data: normalized, ...paginationBody(pg, total) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error('GET Tasks Error:', error);
     return NextResponse.json({ success: false, message: 'Failed to fetch tasks.' }, { status: 500 });
   }
 }
 
-export async function POST(req) {
+async function handle_POST(req) {
   const auth = requireAuth(req);
   if (!auth.authenticated) return auth.response;
 
@@ -183,3 +199,6 @@ export async function POST(req) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const GET = guard('tasks', 'GET', handle_GET);
+export const POST = guard('tasks', 'POST', handle_POST);
